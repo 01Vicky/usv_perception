@@ -4,6 +4,9 @@
 #include <gst/app/gstappsrc.h>
 #include <gst/gst.h>
 
+#include <opencv2/imgproc.hpp>
+
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <memory>
@@ -16,10 +19,64 @@ namespace
 using Clock = std::chrono::steady_clock;
 using FrameBuf = std::shared_ptr<std::vector<uint8_t>>;
 
+// 一帧最多画多少个框：防止异常消息把推流线程拖慢
+constexpr size_t kMaxOverlayBoxes = 50;
+
 void frame_unref(gpointer data) { delete static_cast<FrameBuf *>(data); }
+
+/// 在推流线程里把框画到已拷贝好的 BGRA 缓冲上（不碰采集线程、不额外拷贝整帧）。
+void draw_overlay_frame(
+  const FrameBuf & buf, const std::vector<OverlayBox> & boxes, const H264StreamerOptions & o)
+{
+  if (buf == nullptr || boxes.empty() || o.width <= 0 || o.height <= 0) {return;}
+  const size_t need = static_cast<size_t>(o.width) * static_cast<size_t>(o.height) * 4U;
+  if (buf->size() < need) {return;}
+
+  cv::Mat canvas(o.height, o.width, CV_8UC4, buf->data());
+  const int thickness = o.overlay_line_width > 0
+    ? o.overlay_line_width : std::max(2, o.height / 384);
+  const double font_scale = o.overlay_font_scale > 0.0
+    ? o.overlay_font_scale : std::max(0.5, o.height / 1280.0);
+  const int font_thickness = std::max(1, thickness / 2);
+  int baseline = 0;
+
+  const size_t n = std::min(boxes.size(), kMaxOverlayBoxes);
+  for (size_t i = 0; i < n; ++i) {
+    const OverlayBox & b = boxes[i];
+    const int x1 = std::max(0, std::min(b.x, o.width - 1));
+    const int y1 = std::max(0, std::min(b.y, o.height - 1));
+    const int x2 = std::max(x1 + 1, std::min(b.x + b.w, o.width - 1));
+    const int y2 = std::max(y1 + 1, std::min(b.y + b.h, o.height - 1));
+    const cv::Scalar color(
+      b.bgra & 0xFF, (b.bgra >> 8) & 0xFF, (b.bgra >> 16) & 0xFF, (b.bgra >> 24) & 0xFF);
+
+    cv::rectangle(canvas, cv::Point(x1, y1), cv::Point(x2, y2), color, thickness, cv::LINE_AA);
+    if (b.label[0] == '\0') {continue;}
+
+    // 标签底条：优先放在框上方，贴边时放进框内
+    const cv::Size ts = cv::getTextSize(
+      b.label, cv::FONT_HERSHEY_SIMPLEX, font_scale, font_thickness, &baseline);
+    const int bar_w = std::min(ts.width + 12, o.width - 1 - x1);
+    const int bar_h = ts.height + 10;
+    const int bar_top = y1 - bar_h;
+    int text_y = 0;
+    if (bar_top >= 0) {
+      cv::rectangle(canvas, cv::Point(x1, bar_top),
+        cv::Point(x1 + bar_w, bar_top + bar_h), color, -1);
+      text_y = bar_top + ts.height + 5;
+    } else {
+      cv::rectangle(canvas, cv::Point(x1, y1), cv::Point(x1 + bar_w, y1 + bar_h), color, -1);
+      text_y = y1 + ts.height + 5;
+    }
+    cv::putText(canvas, b.label, cv::Point(x1 + 6, text_y), cv::FONT_HERSHEY_SIMPLEX,
+      font_scale, cv::Scalar(255, 255, 255, 255), font_thickness, cv::LINE_AA);
+  }
+}
 
 std::string build_pipeline_desc(const H264StreamerOptions & o)
 {
+  const int ow = (o.out_width  > 0) ? o.out_width  : o.width;
+  const int oh = (o.out_height > 0) ? o.out_height : o.height;
   std::ostringstream s;
   s << "appsrc name=src is-live=true block=false format=time do-timestamp=true "
     << "caps=video/x-raw,format=BGRx,width=" << o.width << ",height=" << o.height
@@ -27,7 +84,7 @@ std::string build_pipeline_desc(const H264StreamerOptions & o)
     << "queue name=q1 max-size-buffers=6 max-size-bytes=33554432 "
     << "max-size-time=200000000 leaky=downstream ! "
     << "nvvidconv ! "
-    << "video/x-raw(memory:NVMM),format=NV12,width=" << o.width << ",height=" << o.height << " ! "
+    << "video/x-raw(memory:NVMM),format=NV12,width=" << ow << ",height=" << oh << " ! "
     << "queue name=q2 max-size-buffers=5 max-size-bytes=26214400 "
     << "max-size-time=200000000 leaky=downstream ! "
     << "nvv4l2h264enc bitrate=" << o.bitrate << " control-rate=" << o.control_rate
@@ -86,7 +143,9 @@ void H264Streamer::stop()
   healthy_.store(false);
 }
 
-void H264Streamer::push(const cv::Mat & frame)
+void H264Streamer::push(const cv::Mat & frame) { push(frame, std::vector<OverlayBox>()); }
+
+void H264Streamer::push(const cv::Mat & frame, const std::vector<OverlayBox> & boxes)
 {
   if (!running_.load()) {dropped_.fetch_add(1); return;}
   if (frame.empty() || frame.cols != opts_.width || frame.rows != opts_.height) {
@@ -111,7 +170,13 @@ void H264Streamer::push(const cv::Mat & frame)
       queue_.erase(queue_.begin());   // 丢最旧帧：只有最新画面重要
       dropped_.fetch_add(1);
     }
-    queue_.push_back(std::move(buf));
+    QueuedFrame item;
+    item.frame = std::move(buf);
+    // 4 通道才画：2/3 通道的帧直接跳过叠加（框坐标按 BGRA 缓冲解释）
+    if (!boxes.empty() && frame.channels() == 4) {
+      item.boxes = boxes;
+    }
+    queue_.push_back(std::move(item));
   }
   cv_.notify_one();
 }
@@ -145,7 +210,7 @@ void H264Streamer::worker_loop()
     }
 
     // 取一帧（最多等 100ms，便于及时响应 stop / bus 错误）
-    FrameBuf frame;
+    QueuedFrame item;
     {
       std::unique_lock<std::mutex> lock(mtx_);
       cv_.wait_for(lock, std::chrono::milliseconds(100), [this]() {
@@ -155,7 +220,7 @@ void H264Streamer::worker_loop()
       if (queue_.empty()) {
         // 没帧也要看看总线
       } else {
-        frame = std::move(queue_.front());
+        item = std::move(queue_.front());
         queue_.erase(queue_.begin());
       }
     }
@@ -169,8 +234,12 @@ void H264Streamer::worker_loop()
       continue;
     }
 
-    if (frame) {
-      FrameBuf * holder = new FrameBuf(frame);
+    if (item.frame) {
+      // 叠加在推流线程做：采集线程只负责拷贝 + 入队
+      if (!item.boxes.empty()) {
+        draw_overlay_frame(item.frame, item.boxes, opts_);
+      }
+      FrameBuf * holder = new FrameBuf(item.frame);
       GstBuffer * gbuf = gst_buffer_new_wrapped_full(
         GST_MEMORY_FLAG_READONLY, holder->get()->data(), holder->get()->size(),
         0, holder->get()->size(), holder, frame_unref);

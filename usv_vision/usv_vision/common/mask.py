@@ -81,11 +81,89 @@ def rasterize_polygons_mask(
     return mask
 
 
+KNOWN_SENSORS = ("front", "rear", "right", "left", "side", "down")
+
+
+def _roots():
+    """mask 的搜索根：cwd 逐级向上、包源码树、包 share、AMENT 各前缀。"""
+    roots = []
+    cur = os.path.abspath(os.getcwd())
+    for _ in range(6):
+        roots.append(cur)
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    pkg_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    roots += [pkg_root, os.path.join(pkg_root, "..")]
+    try:
+        from ament_index_python.packages import get_package_share_directory
+
+        roots.append(get_package_share_directory("usv_vision"))
+    except Exception:  # noqa: BLE001
+        pass
+    roots += [p for p in os.environ.get("AMENT_PREFIX_PATH", "").split(os.pathsep) if p]
+    out = []
+    for r in roots:
+        if r and r not in out:
+            out.append(os.path.normpath(r))
+    return out
+
+
+def _sensor_of(filename: str):
+    """front_mask.png → front；不属于任何一路则 None。"""
+    base = os.path.basename(filename).lower()
+    for sensor in KNOWN_SENSORS:
+        if base.startswith(sensor + "_") or base == sensor + ".png":
+            return sensor
+    return None
+
+
+def resolve_mask_path(mask_path: str, sensor_name: str = "", return_reason: bool = False):
+    """解析本路的蒙板文件；**绝不拿别的路的蒙板顶替**。
+
+    支持 `mask_path` 里写 `{sensor}` 占位（推荐：`config/masks/{sensor}_mask.png`）。
+    解析顺序：
+      1) 展开占位符后原样找
+      2) cwd 逐级向上 / 包源码树 / 包 share / AMENT 前缀
+      3) 约定文件名兜底：`<sensor>_mask.png`
+    若找到的文件名属于**另一路**（如 right 解析到 front_mask.png），判为跨路误用，
+    返回 ""（= 不使用蒙板），由调用方告警——这比默默错遮安全。
+    """
+    sensor = (sensor_name or "").strip()
+    raw = (mask_path or "").strip().replace("{sensor}", sensor)
+
+    def done(path, reason):
+        return (path, reason) if return_reason else path
+
+    if not raw and not sensor:
+        return done("", "no-config")
+
+    if raw:
+        for root in _roots():
+            cand = raw if os.path.isabs(raw) else os.path.join(root, raw)
+            if os.path.isfile(cand):
+                src_sensor = _sensor_of(cand)
+                if sensor and src_sensor and src_sensor != sensor:
+                    return done("", f"cross-sensor-refused({src_sensor}->{sensor})")
+                return done(cand, "explicit")
+
+    if sensor:
+        for name in (f"{sensor}_mask.png", f"{sensor}.png"):
+            for root in _roots():
+                for sub in ("config/masks", os.path.join("usv_vision", "config", "masks")):
+                    cand = os.path.join(root, sub, name)
+                    if os.path.isfile(cand):
+                        return done(cand, "convention")
+    return done("", "missing" if not raw else "missing")
+
+
 def ignore_from_mask_image(
     mask_path: str,
     height: int,
     width: int,
     mask_ignore_min: int,
+    sensor_name: str = "",
 ):
     """Load a mask image file and return its ignore-region bool map.
 
@@ -93,6 +171,7 @@ def ignore_from_mask_image(
     or None if the file cannot be read (missing / invalid). Image is resized to
     (width, height) with INTER_NEAREST if its size differs.
     """
+    mask_path = resolve_mask_path(mask_path, sensor_name)
     if not mask_path or not os.path.isfile(mask_path):
         return None
     raw = cv2.imread(mask_path, cv2.IMREAD_GRAYSCALE)
@@ -132,12 +211,13 @@ def build_ignore_mask(
     mask_path: str = "",
     mask_ignore_min: int = 1,
     polygons=None,
+    sensor_name: str = "",
 ):
     """Build the full ignore bool map from a mask image and/or normalized polygons.
 
     True = ignore region. Returns None when no usable source is provided.
     """
-    from_image = ignore_from_mask_image(mask_path, height, width, mask_ignore_min)
+    from_image = ignore_from_mask_image(mask_path, height, width, mask_ignore_min, sensor_name)
     from_polys = ignore_from_polygons(polygons or [], height, width)
     return combine_ignore(from_image, from_polys)
 

@@ -52,7 +52,7 @@
     track_min_hits: 2
 
     # ── 输出控制 ─────────────────────────────
-    publish_debug_image: true
+    publish_debug_image: false
     publish_legacy_targets: true
     startup_report_hz: 0.5
 
@@ -74,7 +74,9 @@
     # 忽略区在送入模型前填充为 mask_fill(默认114=Ultralytics中性灰)，因此该区不参与识别。
     # 纯输入蒙版，检出后不做输出过滤(避免误删跨边界真实目标)。
     enable_mask: true            # 总开关
-    mask_path: "src/usv_perception/usv_vision/config/masks/front_mask.png"
+    # 按路取蒙板：{sensor} 会被替换成 front/right/left，找不到本路蒙板就**不遮罩**
+    # （不会拿别的路的蒙板顶替；需要遮哪路就补 config/masks/<sensor>_mask.png）
+    mask_path: "config/masks/{sensor}_mask.png"
                                   # 形式一：mask 图像路径(黑=识别/你涂的=忽略)
                                   # 相对进程当前目录解析；从 ARM 工作区根目录启动时可用。
                                   # 运行目录非工作区根或部署机路径不同时, 请填绝对路径

@@ -34,7 +34,13 @@
 #include <chrono>
 #include <sstream>
 #include <memory>
+#include <algorithm>
+#include <cstdio>
+#include <mutex>
+#include <vector>
 #include <nlohmann/json.hpp>  // 需要安装: sudo apt install nlohmann-json3-dev
+
+#include <usv_interfaces/msg/ai_vision_targets.hpp>
 
 #include "usv_vision_gmsl_cpp/camera_image_publishers.hpp"
 #include "usv_vision_gmsl_cpp/h264_streamer.hpp"
@@ -131,6 +137,8 @@ public:
         // M3：C++ 内置推流参数（默认关闭，走原 Python rtsp_stream_node）
         this->declare_parameter("enable_internal_stream", false);
         this->declare_parameter("stream_rtsp_url", std::string(""));
+        this->declare_parameter("stream_width", 0);
+        this->declare_parameter("stream_height", 0);
         this->declare_parameter("stream_bitrate", 4000000);
         this->declare_parameter("stream_fps", 30);
         this->declare_parameter("stream_iframe_interval", 15);
@@ -139,12 +147,46 @@ public:
         this->declare_parameter("stream_control_rate", 1);
         stream_cfg_enabled_ = this->get_parameter("enable_internal_stream").as_bool();
         stream_url_ = this->get_parameter("stream_rtsp_url").as_string();
+        stream_width_ = static_cast<int>(this->get_parameter("stream_width").as_int());
+        stream_height_ = static_cast<int>(this->get_parameter("stream_height").as_int());
         stream_bitrate_ = static_cast<int>(this->get_parameter("stream_bitrate").as_int());
         stream_fps_ = static_cast<int>(this->get_parameter("stream_fps").as_int());
         stream_iframe_ = static_cast<int>(this->get_parameter("stream_iframe_interval").as_int());
         stream_idr_ = static_cast<int>(this->get_parameter("stream_idr_interval").as_int());
         stream_preset_ = static_cast<int>(this->get_parameter("stream_preset_level").as_int());
         stream_control_ = static_cast<int>(this->get_parameter("stream_control_rate").as_int());
+
+        // 推流叠加（只改 RTSP 流，不动 image_raw）：
+        //   stream_draw_boxes       每路总开关；launch 的 stream_overlay:=boxes 会批量打开，
+        //                           也可 ros2 param set 运行时热切；
+        //   stream_box_max_age_ms   目标戳比当前帧老多少就不画（YOLO 停摆时框不要冻住）；
+        //   stream_box_line_width / stream_box_font_scale  0=按分辨率自适应；
+        //   stream_box_classes      非空时只画这些类别（如 ["boat"]）。
+        this->declare_parameter("stream_draw_boxes", false);
+        this->declare_parameter("stream_box_max_age_ms", 200);
+        this->declare_parameter("stream_box_line_width", 0);
+        this->declare_parameter("stream_box_font_scale", 0.0);
+        this->declare_parameter("stream_box_classes", std::vector<std::string>{});
+        stream_box_max_age_ms_ =
+            static_cast<double>(this->get_parameter("stream_box_max_age_ms").as_int());
+        stream_box_line_width_ = static_cast<int>(this->get_parameter("stream_box_line_width").as_int());
+        stream_box_font_scale_ = this->get_parameter("stream_box_font_scale").as_double();
+        stream_box_classes_ = this->get_parameter("stream_box_classes").as_string_array();
+        if (stream_cfg_enabled_ && !stream_url_.empty()) {
+            // 只在真开推流时订 objects：不推流就不占 DDS
+            // 注意：objects 在感知命名空间 /perception/camera/{sensor}/objects，不在 /sensors/...
+            const std::string objects_topic = "/perception/camera/" + sensor_name_ + "/objects";
+            objects_sub_ = this->create_subscription<usv_interfaces::msg::AIVisionTargets>(
+                objects_topic, rclcpp::QoS(rclcpp::KeepLast(1)).best_effort(),
+                [this](usv_interfaces::msg::AIVisionTargets::ConstSharedPtr msg) {
+                    this->on_objects(*msg);
+                });
+            RCLCPP_INFO(this->get_logger(),
+                "stream overlay: %s (topic=%s, max_age=%.0fms, line=%d, font=%.2f)",
+                this->get_parameter("stream_draw_boxes").as_bool() ? "boxes" : "raw",
+                objects_topic.c_str(), stream_box_max_age_ms_,
+                stream_box_line_width_, stream_box_font_scale_);
+        }
 
         // 按需分发：image_raw(全分辨率) / image_algo(算法尺寸，识别与观察共用)
         usv_vision_gmsl_cpp::CameraImagePublisherOptions pub_opts;
@@ -280,10 +322,23 @@ private:
     std::string stream_url_;
     int stream_bitrate_ = 4000000;
     int stream_fps_ = 30;
+    int stream_width_ = 0;
+    int stream_height_ = 0;
     int stream_iframe_ = 15;
     int stream_idr_ = 30;
     int stream_preset_ = 1;
     int stream_control_ = 1;
+
+    // 推流叠加：objects 回调（executor 线程）写，采集线程读，用 mutex 保护快照
+    rclcpp::Subscription<usv_interfaces::msg::AIVisionTargets>::SharedPtr objects_sub_;
+    mutable std::mutex boxes_mutex_;
+    std::vector<usv_vision_gmsl_cpp::OverlayBox> latest_boxes_;
+    double latest_box_stamp_sec_ = 0.0;
+    bool has_boxes_ = false;
+    double stream_box_max_age_ms_ = 200.0;
+    int stream_box_line_width_ = 0;
+    double stream_box_font_scale_ = 0.0;
+    std::vector<std::string> stream_box_classes_;
 
     uint8_t parse_camera_no(const std::string& device_path)
     {
@@ -294,6 +349,76 @@ private:
             return static_cast<uint8_t>(std::stoi(num_str));
         }
         return 0;
+    }
+
+    // ── 推流叠加：目标快照 → 框 ─────────────────────────────────────────
+    static double stamp_to_sec(const builtin_interfaces::msg::Time& stamp)
+    {
+        return static_cast<double>(stamp.sec) + static_cast<double>(stamp.nanosec) * 1e-9;
+    }
+
+    static uint32_t pack_bgra(int b, int g, int r)
+    {
+        return (static_cast<uint32_t>(b) & 0xFFU)
+             | ((static_cast<uint32_t>(g) & 0xFFU) << 8)
+             | ((static_cast<uint32_t>(r) & 0xFFU) << 16)
+             | (0xFFU << 24);
+    }
+
+    // 按类名固定取色（AIVisionTarget 没有 cls_id，只能按名字散列）；
+    // 颜色沿用 Python 调试图的 BGR 调色板，boat 固定绿色，避免同一目标在两种图里颜色不一致。
+    static uint32_t overlay_color_for_class(const std::string& name)
+    {
+        static const int kPalette[][3] = {
+            {0, 255, 0},     // 绿
+            {0, 140, 255},   // 橙
+            {255, 0, 0},     // 蓝
+            {0, 255, 255},   // 黄
+            {255, 0, 255},   // 品红
+            {255, 255, 0},   // 青
+        };
+        const size_t n = sizeof(kPalette) / sizeof(kPalette[0]);
+        uint32_t h = 2166136261U;
+        for (const char c : name) {
+            h = (h ^ static_cast<uint8_t>(c)) * 16777619U;
+        }
+        if (name == "boat") {
+            h = 0;
+        }
+        return pack_bgra(kPalette[h % n][0], kPalette[h % n][1], kPalette[h % n][2]);
+    }
+
+    // objects 回调：只做"转成紧凑框快照"，重活留给推流线程。
+    // 前提：yolo_infer.yaml 的 reference_width/height = 1920/1536（出厂配置），
+    // 框坐标即原生分辨率像素；若把 reference 改成 0，框会缩到左上角，别这么配。
+    void on_objects(const usv_interfaces::msg::AIVisionTargets& msg)
+    {
+        std::vector<usv_vision_gmsl_cpp::OverlayBox> boxes;
+        boxes.reserve(msg.targets.size());
+        for (const auto& target : msg.targets) {
+            if (target.bbox_width <= 0 || target.bbox_height <= 0) {
+                continue;
+            }
+            if (!stream_box_classes_.empty() &&
+                std::find(stream_box_classes_.begin(), stream_box_classes_.end(),
+                          target.class_name) == stream_box_classes_.end()) {
+                continue;
+            }
+            usv_vision_gmsl_cpp::OverlayBox box;
+            box.x = target.bbox_x;
+            box.y = target.bbox_y;
+            box.w = target.bbox_width;
+            box.h = target.bbox_height;
+            box.bgra = overlay_color_for_class(target.class_name);
+            std::snprintf(box.label, sizeof(box.label), "%s %.2f",
+                          target.class_name.c_str(),
+                          static_cast<double>(target.confidence));
+            boxes.push_back(box);
+        }
+        std::lock_guard<std::mutex> lock(boxes_mutex_);
+        latest_boxes_ = std::move(boxes);
+        latest_box_stamp_sec_ = stamp_to_sec(msg.header.stamp);
+        has_boxes_ = true;
     }
 
     void detect_device_capabilities()
@@ -491,12 +616,16 @@ private:
                 so.rtsp_url = stream_url_;
                 so.width = frame.cols;
                 so.height = frame.rows;
+                so.out_width = stream_width_;
+                so.out_height = stream_height_;
                 so.fps = stream_fps_;
                 so.bitrate = stream_bitrate_;
                 so.iframe_interval = stream_iframe_;
                 so.idr_interval = stream_idr_;
                 so.preset_level = stream_preset_;
                 so.control_rate = stream_control_;
+                so.overlay_line_width = stream_box_line_width_;
+                so.overlay_font_scale = stream_box_font_scale_;
                 std::string serr;
                 if (!streamer_->start(so, &serr)) {
                     RCLCPP_ERROR(this->get_logger(), "internal stream start failed: %s", serr.c_str());
@@ -508,7 +637,27 @@ private:
                 }
             }
             if (streamer_) {
-                streamer_->push(frame);   // 原始 BGRA，nvvidconv 按 BGRx 解释
+                // 目标框：每帧现读开关，ros2 param set 可热切；框必须"跟着这帧走"，
+                // 所以在这里取快照随帧入队，而不是在推流线程里现取最新框。
+                std::vector<usv_vision_gmsl_cpp::OverlayBox> boxes;
+                if (this->get_parameter("stream_draw_boxes").as_bool()) {
+                    const double frame_sec = stamp_to_sec(stamp);
+                    const double max_age_ms =
+                        static_cast<double>(this->get_parameter("stream_box_max_age_ms").as_int());
+                    std::lock_guard<std::mutex> lock(boxes_mutex_);
+                    if (has_boxes_ && !latest_boxes_.empty()) {
+                        // 小负值容忍时钟抖动；超龄说明识别停了，宁可不画也不要把框冻在画面上
+                        const double age_ms = (frame_sec - latest_box_stamp_sec_) * 1000.0;
+                        if (age_ms >= -50.0 && age_ms <= max_age_ms) {
+                            boxes = latest_boxes_;
+                        }
+                    }
+                }
+                if (boxes.empty()) {
+                    streamer_->push(frame);   // 原始 BGRA，nvvidconv 按 BGRx 解释
+                } else {
+                    streamer_->push(frame, boxes);
+                }
             }
         }
 

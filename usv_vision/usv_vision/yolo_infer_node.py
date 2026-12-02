@@ -18,6 +18,7 @@ from usv_interfaces.msg import PipelineTimestamp
 from usv_interfaces.msg import VisionDetection
 from usv_interfaces.msg import VisionDetectionArray
 
+from .common.class_names import resolve_class_names
 from .common.mask import apply_input_mask
 from .common.mask import build_ignore_mask
 from .common.mask import parse_polygons_json
@@ -239,6 +240,9 @@ class YoloInferNode(Node):
         self._last_timing_log_time = 0.0
         self._warned_no_camera_info = False
         self._debug_frame_skip = 1  # publish debug image every N frames
+        # 类别名：engine 里没带 names 时按 sidecar / COCO(仅 nc==80) 兜底
+        self._class_names: dict = {}
+        self._class_names_source = "unresolved"
         self._mask_ignore = None      # np.bool (h,w) or None
         self._mask_shape = None       # (h, w) the mask was built for
         self._mask_failed = False
@@ -318,6 +322,7 @@ class YoloInferNode(Node):
             "mask_path": self.mask_path,
             "mask_polygons_count": len(self.mask_polygons),
             "mask_active": self.enable_mask and self._mask_ignore is not None,
+            "class_names_source": self._class_names_source,
         }
         msg = String()
         msg.data = json.dumps(status, ensure_ascii=True)
@@ -379,6 +384,19 @@ class YoloInferNode(Node):
             self.get_logger().info(
                 f"loaded YOLO engine: {self.engine_path} (backend={backend_label})"
             )
+            self._class_names, self._class_names_source = resolve_class_names(
+                self.engine_path, getattr(self._model, "names", {})
+            )
+            sample = ", ".join(str(v) for _, v in list(self._class_names.items())[:4])
+            self.get_logger().info(
+                f"class names source: {self._class_names_source} "
+                f"(n={len(self._class_names)})" + (f" e.g. {sample}" if sample else "")
+            )
+            if not self._class_names and self.class_name_allowlist:
+                self.get_logger().warn(
+                    "class_name_allowlist 已配置但拿不到类名：class_name 会退化成 classN，"
+                    "按名字过滤将全部落空；请改用 class_id_allowlist 或提供 names sidecar"
+                )
         except Exception as exc:  # noqa: BLE001
             self._model = None
             self._model_error = f"model_load_failed: {exc}"
@@ -417,6 +435,7 @@ class YoloInferNode(Node):
             mask_path=self.mask_path,
             mask_ignore_min=self.mask_ignore_min,
             polygons=self.mask_polygons,
+            sensor_name=self.sensor_name,
         )
 
     def _apply_input_mask(self, frame):
@@ -431,13 +450,26 @@ class YoloInferNode(Node):
             self._mask_shape = (height, width)
             if self._mask_ignore is None:
                 self._mask_failed = True
-                self.get_logger().warn(
-                    "view mask enabled but no mask source loaded; running without mask"
-                )
+                from .common.mask import resolve_mask_path as _resolve_mask
+
+                _path, _why = _resolve_mask(self.mask_path, self.sensor_name, return_reason=True)
+                if _why.startswith("cross-sensor-refused"):
+                    self.get_logger().warn(
+                        f"本路({self.sensor_name})没有自己的蒙板，拒绝套用别路蒙板 → 不遮罩。"
+                        f"原因={_why}，配置={self.mask_path}"
+                    )
+                else:
+                    self.get_logger().warn(
+                        f"本路({self.sensor_name})没有可用蒙板（{_why}）→ 不遮罩；"
+                        f"配置={self.mask_path}"
+                    )
                 return frame
+            from .common.mask import resolve_mask_path as _resolve_mask
+
+            _path, _why = _resolve_mask(self.mask_path, self.sensor_name, return_reason=True)
             self.get_logger().info(
                 f"view mask active ({width}x{height}): "
-                f"{int(self._mask_ignore.sum())} ignore px"
+                f"{int(self._mask_ignore.sum())} ignore px | file={_path or '-'} ({_why})"
             )
         return apply_input_mask(frame, self._mask_ignore, self.mask_fill)
 
@@ -661,7 +693,9 @@ class YoloInferNode(Node):
         return sx, sy
 
     def _extract_candidates(self, result, image_msg: Image):
-        names = result.names if hasattr(result, "names") else getattr(self._model, "names", {})
+        names = self._class_names or (
+            result.names if hasattr(result, "names") else getattr(self._model, "names", {})
+        )
         boxes = getattr(result, "boxes", None)
         width = int(image_msg.width)
         height = int(image_msg.height)
@@ -685,7 +719,10 @@ class YoloInferNode(Node):
             y2 = min(max(raw_y2, 0.0), float(height))
             if x2 <= x1 or y2 <= y1:
                 continue
-            class_name = str(names.get(cls_id, cls_id)) if isinstance(names, dict) else str(names[cls_id])
+            if isinstance(names, dict):
+                class_name = str(names.get(cls_id) or f"class{cls_id}")
+            else:
+                class_name = str(names[cls_id])
             if not self._class_allowed(cls_id, class_name):
                 continue
             candidate = DetectionCandidate(
