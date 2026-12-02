@@ -5,15 +5,18 @@ jetson_gmsl_full.launch.py  ——  Jetson GMSL 全链路一键启动
   GMSL 相机 → C++ 驱动（一次成帧、按需分发）
     ├→ /sensors/camera/{name}/image_algo   (算法尺寸, 默认640, best_effort) → yolo_infer_node
     │                                                        → /perception/camera/{name}/detections
-    ├→ /sensors/camera/{name}/image_raw    (全分辨率)         → rtsp_stream_node → rtsp://.../{cam_n}
+    ├→ 内置推流（采集进程内编码）→ rtsp://.../camN
+    │     stream_overlay:=raw   原图
+    │     stream_overlay:=boxes 原图 + 目标框（框来自 objects，画在推流线程）
     └→ 观察：rviz 订阅 image_algo（默认 QoS 即可），或订阅 annotated 看检测框叠加
 
 用法:
-  ros2 launch usv_vision jetson_gmsl_full.launch.py                           # 前后双路
+  ros2 launch usv_vision jetson_gmsl_full.launch.py                           # 默认双路
   ros2 launch usv_vision jetson_gmsl_full.launch.py cameras:="['front']"       # 单路
   ros2 launch usv_vision jetson_gmsl_full.launch.py cameras:="['front','rear','side']"  # 三路
   ros2 launch usv_vision jetson_gmsl_full.launch.py inference:=false streaming:=false   # 仅采集
   ros2 launch usv_vision jetson_gmsl_full.launch.py algo_stream:=false        # 识别退回订阅 image_raw
+  ros2 launch usv_vision jetson_gmsl_full.launch.py stream_overlay:=boxes     # 推流带目标框
 """
 
 import os
@@ -45,6 +48,11 @@ def camera_nodes(context, gmsl_share, vision_share):
     algo_transport = LaunchConfiguration("algo_transport").perform(context).strip().lower() or "raw"
     if algo_transport not in ("raw", "jpeg"):
         algo_transport = "raw"
+    # 推流叠加：raw（默认，原图）| boxes（原图 + 目标框，框来自 objects 话题）
+    # 只改 RTSP 流，不影响 image_raw；每路仍可用 ros2 param set 单独热切
+    stream_overlay = LaunchConfiguration("stream_overlay").perform(context).strip().lower() or "raw"
+    if stream_overlay not in ("raw", "boxes"):
+        stream_overlay = "raw"
 
     # 解析相机列表: "['front', 'rear', 'side']" → ['front', 'rear', 'side']
     cameras = [c.strip().strip("'\"") for c in cameras_str.strip("[]").split(",")]
@@ -70,6 +78,8 @@ def camera_nodes(context, gmsl_share, vision_share):
                 # 内置推流：由 launch 统一决定地址（cam1/cam2/... 按相机顺序），yaml 只做覆盖
                 "enable_internal_stream": (stream_mode == "internal"),
                 "stream_rtsp_url": f"rtsp://127.0.0.1:8554/cam{i+1}" if stream_mode == "internal" else "",
+                # 推流叠加：boxes 时在 1920×1536 原图上画目标框（框来自 /perception/camera/{cam}/objects）
+                "stream_draw_boxes": (stream_overlay == "boxes"),
             }],
         ))
 
@@ -126,6 +136,11 @@ def generate_launch_description():
         description="算法图传输格式：raw（默认）| jpeg（已实现，三路实测帧率降，默认不用）。"
                     "一处下发到采集与识别两端，不会错配",
     )
+    stream_overlay_arg = DeclareLaunchArgument(
+        "stream_overlay", default_value="raw",
+        description="推流内容：raw（默认，原图）| boxes（原图 + 目标框）。"
+                    "只影响 RTSP 流，不影响 image_raw/录包；也可运行时按路 ros2 param set stream_draw_boxes",
+    )
 
     return LaunchDescription([
         cameras_arg,
@@ -134,10 +149,12 @@ def generate_launch_description():
         streaming_arg,
         algo_stream_arg,
         algo_transport_arg,
+        stream_overlay_arg,
         LogInfo(msg=["=== Jetson GMSL Full Pipeline ==="]),
         LogInfo(msg=["  cameras:   ", LaunchConfiguration("cameras")]),
         LogInfo(msg=["  inference: ", LaunchConfiguration("inference")]),
         LogInfo(msg=["  streaming: ", LaunchConfiguration("streaming")]),
         LogInfo(msg=["  algo_stream: ", LaunchConfiguration("algo_stream")]),
+        LogInfo(msg=["  stream_overlay: ", LaunchConfiguration("stream_overlay")]),
         OpaqueFunction(function=camera_nodes, args=[gmsl_share, vision_share]),
     ])

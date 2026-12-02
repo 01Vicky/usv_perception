@@ -8,7 +8,7 @@ Usage:
 
 Environment variables:
   INPUT_MODE=v4l2|rtsp        Default: v4l2
-  DEVICE=/dev/video5          Used when INPUT_MODE=v4l2
+  DEVICE=/dev/video0          Used when INPUT_MODE=v4l2
   INPUT_URL=rtsp://...        Used when INPUT_MODE=rtsp
   WIDTH=1920
   HEIGHT=1536
@@ -39,7 +39,7 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
 fi
 
 INPUT_MODE="${INPUT_MODE:-v4l2}"
-DEVICE="${DEVICE:-/dev/video5}"
+DEVICE="${DEVICE:-/dev/video0}"
 INPUT_URL="${INPUT_URL:-}"
 RTMP_URL="${1:-${RTMP_URL:-rtmp://127.0.0.1:1935/live/gmsl5}}"
 WIDTH="${WIDTH:-1920}"

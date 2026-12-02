@@ -41,6 +41,7 @@ setup(
             "rtsp_stream_node = usv_vision.rtsp_stream_node:main",
             "capture_mask_frame = scripts.capture_mask_frame:main",
             "make_mask = scripts.make_mask:main",
+            "make_masks = scripts.make_masks:main",
             "draw_mask = scripts.draw_mask:main",
             "verify_mask_recognition = scripts.verify_mask_recognition:main",
             # 图像话题「可靠发布 + GUI 订阅」反压验证（A/B/C 三组对照）

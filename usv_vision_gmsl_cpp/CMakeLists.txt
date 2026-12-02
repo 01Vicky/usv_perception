@@ -44,6 +44,9 @@ endif()
 
 # 条件编译C++节点
 if(BUILD_GMSL_CPP_NODE)
+  # 推流叠加要读 AIVisionTargets（usv_interfaces 与 Python 识别节点共用同一套消息）
+  find_package(usv_interfaces REQUIRED)
+
   # nlohmann_json for JSON handling
   find_package(nlohmann_json QUIET)
   if(NOT nlohmann_json_FOUND)
@@ -74,6 +77,7 @@ if(BUILD_GMSL_CPP_NODE)
     sensor_msgs
     std_msgs
     cv_bridge
+    usv_interfaces
   )
 
   target_link_libraries(gmsl_camera_node_cpp h264_streamer algo_resize_cuda

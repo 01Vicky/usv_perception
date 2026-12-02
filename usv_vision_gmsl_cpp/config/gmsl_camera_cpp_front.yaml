@@ -2,13 +2,13 @@
 /**:
   ros__parameters:
     sensor_name: "front"
-    device_path: "/dev/video0"         # 前置：SDK 00 号相机，对应 /dev/video0
+    device_path: "/dev/video0"   # 五米船回归映射 2026-11-22
     frame_id: "front_camera_link"
     # 标定模型：pinhole（默认，D 按 plumb_bob）| scaramuzza（MATLAB 鱼眼全向模型，
     # dist_coeffs 存 [a0,a1,a2,a3,a4]，a0≈等效焦距 px）
     camera_model: "scaramuzza"   # 默认鱼眼；针孔相机改回 "pinhole"
     # 标定文件：相对路径按本包 share 目录解析（install/share/<pkg>/config/calib/...），换机器不用改
-    camera_info_url: "config/calib/00_140100601890.json"
+    camera_info_url: "config/calib/10_140100061849.json"
     width: 1920
     height: 1536
     fps: 30.0
@@ -45,4 +45,9 @@
     stream_idr_interval: 30
     stream_preset_level: 1
     stream_control_rate: 1
+    # 推流叠加（默认关；launch 的 stream_overlay:=boxes 会批量打开，也可 ros2 param set 热切）
+    stream_draw_boxes: false
+    stream_box_max_age_ms: 200        # 目标戳比当前帧老多少就不画（识别停摆时框不冻住）
+    stream_box_line_width: 0          # 0=按分辨率自适应（1536 高约 4 px）
+    stream_box_font_scale: 0.0        # 0=按分辨率自适应（约 1.2）
                                       # （640x640 会把画面拉成 1:1，检测精度可能略降）

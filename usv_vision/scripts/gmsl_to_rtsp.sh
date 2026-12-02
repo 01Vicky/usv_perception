@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DEVICE="${1:-/dev/video5}"
+DEVICE="${1:-/dev/video0}"   # 换板按 board_bringup_probe.sh 第 4 节核对
 RTSP_URL="${2:-rtsp://127.0.0.1:8554/cam1}"
 WIDTH="${WIDTH:-1920}"
 HEIGHT="${HEIGHT:-1536}"

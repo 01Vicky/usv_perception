@@ -35,6 +35,22 @@ struct H264StreamerOptions
   bool insert_sps_pps = true;
   double reconnect_delay_sec = 3.0;
   size_t queue_depth = 3;    // 队列里最多留几帧（超过丢旧帧）
+
+  // 叠加框的线宽/字号：0 = 按分辨率自适应（1536 高时约 4 px / 1.2）
+  int overlay_line_width = 0;
+  double overlay_font_scale = 0.0;
+};
+
+/// 一帧上要叠加的一个目标框。坐标是帧像素（原生分辨率），颜色按 BGRA 打包。
+/// 用定长 label 避免每帧每框一次 std::string 分配。
+struct OverlayBox
+{
+  int x = 0;
+  int y = 0;
+  int w = 0;
+  int h = 0;
+  uint32_t bgra = 0;
+  char label[32] = {0};
 };
 
 class H264Streamer
@@ -55,6 +71,11 @@ public:
   /// 非阻塞推入一帧（BGRx/BGRA 均可，第 4 字节会被 nvvidconv 忽略）。
   /// 帧必须与 opts.width/height 一致，否则丢弃。
   void push(const cv::Mat & frame);
+
+  /// 带叠加框推入一帧。框随帧一起入队，绘制在推流线程完成：
+  /// 采集线程只多拷一个几十字节的小 vector，不额外拷贝整帧。
+  /// boxes 为空时等价于 push(frame)。
+  void push(const cv::Mat & frame, const std::vector<OverlayBox> & boxes);
 
   bool healthy() const { return healthy_.load(); }
   /// 累计丢弃帧数（队满 + 尺寸不符 + 管线未就绪）
@@ -78,7 +99,12 @@ private:
   mutable std::mutex mtx_;
   std::condition_variable cv_;
   using FramePtr = std::shared_ptr<std::vector<uint8_t>>;
-  std::vector<FramePtr> queue_;   // 最多 opts_.queue_depth 帧，超出丢旧帧
+  struct QueuedFrame
+  {
+    FramePtr frame;
+    std::vector<OverlayBox> boxes;   // 该帧对应的框快照（空=不画）
+  };
+  std::vector<QueuedFrame> queue_;   // 最多 opts_.queue_depth 帧，超出丢旧帧
   bool stop_requested_ = false;
   std::string last_error_;
 
