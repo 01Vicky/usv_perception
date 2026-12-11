@@ -7,9 +7,10 @@
 |---|---|
 | 现在的部署步骤 | `../jetson_deploy.md` |
 | 参数含义与资源影响 | `../parameters.md` |
-| 性能数据（唯一权威） | `../image_link_ab_results.md` |
-| 为什么不做零拷贝 | `../image_link_zero_copy_assessment.md` |
-| 二阶段测试怎么跑 | `../视觉测试.md` |
+| 历史性能对比（2026-11-07） | `../image_link_ab_results.md` |
+| 零拷贝评估 | `../image_link_zero_copy_assessment.md` |
+| 二阶段测试流程（历史） | `vision_test_plan.md` |
+| 早期 bring-up 记录 | `legacy_bringup.md` |
 
 归档内容大致分三类：
 - `COMMANDS.txt`、`jetson_commands_only.txt`、`jetson_0_to_1_checklist.txt`：早期命令速查/清单，已被 `jetson_deploy.md` 取代。

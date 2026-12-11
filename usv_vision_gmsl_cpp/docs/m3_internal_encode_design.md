@@ -1,6 +1,8 @@
-# M3 设计方案：把 H.264 编码搬进 C++ 采集节点
+# M3：把 H.264 编码搬进 C++ 采集节点
 
-> 目标：消除推流链路里 **DDS 传 8.8MB 全分辨率图 → Python 收包 → `bytes()` 拷贝 → videoconvert** 这条最贵的路径。
+> 已实现。当前 `jetson_gmsl_full.launch.py` 默认 `stream_mode:=internal`，`stream_mode:=python` 保留为回退。
+>
+> 目标：消除推流链路里 DDS 传 8.8MB 全分辨率图 → Python 收包 → `bytes()` 拷贝 → videoconvert 这条路径。
 > 现状单路推流 0.69 核（其中 Python/DDS 侧约 0.42、GStreamer 管线 0.27）；三路合计 1.64 核。
 
 ## 1. 方案总览
@@ -27,7 +29,7 @@
 | 2 | `usv_vision_gmsl_cpp/src/gmsl_camera_node_cpp.cpp` | 参数：`enable_internal_stream`（默认 false）、`stream_rtsp_url`、`stream_bitrate`、`stream_iframe_interval`；在采集循环里把 BGRA 帧同时推给 streamer |
 | 3 | `usv_vision_gmsl_cpp/src/gmsl_multi_camera_sync_node.cpp` | 同上（多相机各自一路） |
 | 4 | `usv_vision_gmsl_cpp/CMakeLists.txt` | 链接 `gstreamer-1.0`、`gstreamer-app-1.0`、`gstreamer-rtsp-1.0` |
-| 5 | `usv_vision/launch/jetson_gmsl_full.launch.py` | `streaming:=true` 时改为启动 C++ 内置推流（不再起 Python `rtsp_stream_node`）；保留 `legacy_streaming:=true` 走老路径 |
+| 5 | `usv_vision/launch/jetson_gmsl_full.launch.py` | `stream_mode:=internal` 时启动 C++ 内置推流；`stream_mode:=python` 走 Python 回退 |
 | 6 | `config/gmsl_camera_cpp_*.yaml` | 新增上述 streaming 参数（默认关，便于灰度） |
 | 7 | `usv_vision_gmsl_cpp/README.md` | 说明两条推流路径与切换方式 |
 
@@ -47,8 +49,8 @@
 - 状态心跳：`/sensors/camera/{sensor}/stream_status`（复用现有 `VideoStreamStatus`，若 `usv_interfaces` 不可用则跳过）
 
 **d) 与现有 QoS/分发逻辑的关系**
-- `image_raw` 仍然照常发布（其它消费者不受影响），只是不再有人为推流去订阅它
-- 若 `enable_internal_stream=true` 且没有其它 `image_raw` 订阅者，可按需跳过 raw 发布（参数 `raw_when_unused`，默认保留）
+- `image_raw` 仍然照常发布（其它消费者不受影响），只是推流不再订阅它
+- `raw_when_unused` 未实现；`image_raw` 是否发布由 `publish_only_when_subscribed` 控制
 
 ## 4. 验证计划
 
@@ -59,7 +61,7 @@
 | CPU | 三路全开，`/proc` 增量 10s×3 次 | 推流 ≤0.25 核/路（现状 0.69） |
 | 采集/识别不受影响 | `frame_timing_json` 出帧率、`detections` 频率 | 仍 30Hz / ≥27Hz |
 | 断线自愈 | `pkill mediamtx` 后重启 | 3~10s 内自动恢复推流 |
-| 回退 | `enable_internal_stream=false` + launch `legacy_streaming:=true` | 回到现状 |
+| 回退 | launch `stream_mode:=python` | 使用 Python `rtsp_stream_node` |
 
 ## 5. 预期收益与代价
 

@@ -1,5 +1,7 @@
 # Jetson 编译验证 Checklist
 
+> 历史验证清单（camera_info 三级兜底版本）。当前构建与启动见 [README.md](../README.md) 和 [GMSL_QUICKSTART.md](GMSL_QUICKSTART.md)。
+
 本轮改动（camera_info 三级兜底 + config 修正 + cpp 残留清理）均在**无 Miivii SDK、无 ROS**
 的开发机上完成，C++ 节点未经过 `colcon build`。加载器解析逻辑已用脱-ROS stub 单测验证，
 但完整编译与运行必须在装了 Miivii SDK 的 Jetson 上核对。按下面逐条过。
@@ -145,7 +147,7 @@ colcon build --packages-select usv_vision_gmsl_cpp --event-handlers console_dire
 
 ## 附：出问题时的快速定位与补救
 
-| 现象 | 可能原因 | 补救 |
+| 现象 | 原因 | 补救 |
 |---|---|---|
 | CMake 报 `Skipping C++ node build` | `/opt/miivii` 缺失或路径不对 | 装 SDK（见 0a）；或改 CMakeLists 的 `MIIVII_INCLUDE_DIR`/`MIIVII_LIB_DIR` |
 | 编译报找不到 `nlohmann/json.hpp` | 未装 nlohmann-json | `sudo apt install -y nlohmann-json3-dev` |

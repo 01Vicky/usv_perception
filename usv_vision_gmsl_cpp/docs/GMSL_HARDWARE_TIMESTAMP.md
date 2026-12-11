@@ -61,7 +61,7 @@ sudo apt install nlohmann-json3-dev
 
 ### SDK可迁移性
 
-✅ **可以迁移**：
+支持迁移：
 - 相同硬件配置的Jetson平台（只需安装SDK）
 - Docker容器（需要--device映射和--privileged）
 
@@ -79,11 +79,11 @@ ls /opt/miivii/lib/libmvgmslcamera.so
 
 ### 编译功能包
 ```bash
-cd ~/your_ros2_ws
-colcon build --packages-select usv_vision
+cd <ws>
+colcon build --packages-select usv_vision_gmsl_cpp
 ```
 
-**注意**：如果SDK不存在，CMakeLists.txt会跳过C++节点编译，只编译Python节点。
+SDK 不存在时，CMakeLists.txt 跳过 C++ 节点编译。
 
 ## 使用方法
 
@@ -96,15 +96,15 @@ colcon build --packages-select usv_vision
 ros2 launch usv_vision_gmsl_cpp gmsl_camera_cpp.launch.py
 ```
 
-### 2. 单相机后置
+### 2. 单相机 left
 ```bash
 ros2 launch usv_vision_gmsl_cpp gmsl_camera_cpp.launch.py \
-  config:=$(ros2 pkg prefix usv_vision_gmsl_cpp)/share/usv_vision_gmsl_cpp/config/gmsl_camera_cpp_rear.yaml
+  config:=$(ros2 pkg prefix usv_vision_gmsl_cpp)/share/usv_vision_gmsl_cpp/config/gmsl_camera_cpp_left.yaml
 ```
 
-### 3. 双相机（前+后，硬件同步时间戳）
+### 3. 三相机（front + left + right，硬件同步时间戳）
 ```bash
-ros2 launch usv_vision_gmsl_cpp dual_gmsl_cpp.launch.py
+ros2 launch usv_vision_gmsl_cpp gmsl_sync_multi.launch.py
 ```
 
 ### 4. 自定义设备路径 / 降级到ROS系统时间
@@ -150,8 +150,9 @@ ros2 launch usv_vision dual_gmsl.launch.py
 
 ### 配置文件位置
 
-- `config/gmsl_camera_cpp_front.yaml` - 前置相机配置
-- `config/gmsl_camera_cpp_rear.yaml` - 后置相机配置
+- `config/gmsl_camera_cpp_front.yaml` - front
+- `config/gmsl_camera_cpp_left.yaml` - left
+- `config/gmsl_camera_cpp_right.yaml` - right
 - `config/gmsl_camera_template.yaml` - 模板（带完整注释）
 
 ## 话题输出
@@ -194,12 +195,13 @@ ros2 topic echo /sensors/camera/front/frame_timing_json
 
 ### 方法2：对比多相机时间戳
 ```bash
-# 启动双相机
-ros2 launch usv_vision_gmsl_cpp dual_gmsl_cpp.launch.py
+# 启动三路硬件同步
+ros2 launch usv_vision_gmsl_cpp gmsl_sync_multi.launch.py
 
-# 对比两路时间戳差异（硬件同步时应该小于1ms）
-ros2 topic echo /sensors/camera/front/image_raw | grep stamp &
-ros2 topic echo /sensors/camera/rear/image_raw | grep stamp &
+# 对比三路时间戳差异（硬件同步时小于 1ms）
+ros2 topic echo /sensors/camera/front/image_raw --field header.stamp
+ros2 topic echo /sensors/camera/left/image_raw --field header.stamp
+ros2 topic echo /sensors/camera/right/image_raw --field header.stamp
 ```
 
 ## 故障排查
@@ -230,7 +232,7 @@ Failed to initialize GMSL SDK. Falling back to ROS timestamp.
 Warning ! Invalid timestamp value : 0
 ```
 **解决**：
-- 相机可能还在初始化，等待2-3秒
+- 相机初始化阶段：等待 2–3 秒
 - 检查camera_no是否正确（从device_path自动解析）
 - 尝试手动指定：`device_path: "/dev/video0"` → camera_no = 0
 
@@ -249,7 +251,7 @@ Some cameras have data, but the cameras are out of sync.
 |------|-----------|---------------------|
 | 时间戳延迟 | 2-8ms | 0ms |
 | 时间戳抖动 | ±2ms | <0.1ms |
-| 多相机同步 | 不保证 | 纳秒级同步 |
+| 多相机同步 | 依赖硬件同步配置 | 纳秒级同步 |
 | CPU占用 | 中等 | 低 |
 | 内存占用 | 中等 | 低 |
 

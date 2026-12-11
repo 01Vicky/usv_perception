@@ -1,3 +1,5 @@
+> 历史记录（2026-11）。当前代码和默认参数见 [usv_vision/README.md](../README.md) 与 [parameters.md](parameters.md)。
+
 > ⚠️ **本文件中的吞吐数字已作废**（+44%/+57% 来自启动预热期取样）。权威数据见 `docs/image_link_ab_results.md` 第九节（统一口径实测）。
 
 # 图像链路评估：零拷贝与按需分发

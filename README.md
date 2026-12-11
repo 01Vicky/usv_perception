@@ -82,7 +82,7 @@ ros2 run usv_panorama panorama_node --ros-args \
   --params-file profiles/realboat_m8_20261211/panorama_boat_1280_full.yaml
 ```
 
-也可以使用 launch，并通过 `params_file` 指定配置：
+launch 方式通过 `params_file` 指定配置：
 
 ```bash
 ros2 launch usv_panorama panorama.launch.py \
@@ -96,7 +96,7 @@ ros2 service call /panorama_node/start_record std_srvs/srv/Trigger "{}"
 ros2 service call /panorama_node/stop_record std_srvs/srv/Trigger "{}"
 ```
 
-注意：当前 `start_record` 仅启动 pano 的 H.264 推流，mediamtx `record` 仍由外部配置控制。
+`start_record` 仅启动 pano 的 H.264 推流；mediamtx `record` 由外部配置控制。
 
 ## 自标定（R / 覆盖）
 
@@ -142,6 +142,6 @@ README_M10.md
 ## 已知限制
 
 - 实船相机 header stamp 曾出现跳变；时间同步后重启相机和 pano 可恢复。
-- `latest_fallback` 默认关闭；开启后会在时间戳配对失败时用三路最新帧，可能带来近场重影/陈旧帧。
+- `latest_fallback` 默认关闭；开启后会在时间戳配对失败时用三路最新帧，代价是近场重影和相机掉线时旧帧冻结。
 - 全垂直画面下 front-right 近场仍有轻微重影，m8 是当前较合适的接缝参数，但不是彻底消除。
 - 当前 `usv_panorama` 的 H.264 输出是 16 对齐的 3008×1312，ROS 输出仍是 3019×1317。

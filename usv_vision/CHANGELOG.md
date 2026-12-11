@@ -1,3 +1,5 @@
+> 历史变更记录。当前实船 `yolo_infer.yaml` 为 `enable_mask: true`；当前默认值见 [docs/parameters.md](docs/parameters.md)。
+
 # [修正] 2026-11-07 夜 性能数据统一口径复测，撤回此前两处结论
 
 - **撤回** "吞吐 +44%/+57%"：该数字取自节点启动后约 20s 内（engine 冷启动期），复测为持平。

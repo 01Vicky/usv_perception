@@ -1,129 +1,133 @@
 # usv_vision_gmsl_cpp
 
-GMSL相机C++节点，支持Miivii SDK硬件时间戳。
+GMSL C++ 采集节点，支持 Miivii SDK 硬件时间戳，输出全分辨率、算法图、全景输入和内置 H.264。
 
 ## 功能
 
-- 通过Miivii GMSL SDK获取硬件时间戳（纳秒级精度）
-- 支持多相机硬件同步
-- 兼容usv_vision的话题接口
-- 支持任意/dev/videoX设备
-- 可选的分辨率自动检测
+- Miivii GMSL SDK 硬件时间戳；
+- 多相机硬件同步；
+- `image_raw` 全分辨率；
+- `image_algo` 640×512（YOLO）；
+- `image_pano` 1280×1024 JPEG（全景）；
+- 内置 H.264 / RTSP；
+- 按订阅触发发布。
 
 ## 依赖
 
-### 硬件要求
-- NVIDIA Jetson平台（Xavier/Orin等）
-- Miivii GMSL相机模组
+- NVIDIA Jetson（Xavier/Orin）；
+- Miivii GMSL 相机和 SDK，安装在 `/opt/miivii/`；
+- ROS 2 Humble；
+- OpenCV 4、nlohmann-json、GStreamer 开发包。
 
-### 软件依赖
 ```bash
-# ROS 2 Humble
-sudo apt install ros-humble-cv-bridge
-
-# OpenCV 4
-sudo apt install libopencv-dev
-
-# JSON库
-sudo apt install nlohmann-json3-dev
-
-# Miivii GMSL SDK
-# 需要安装到: /opt/miivii/
+sudo apt install ros-humble-cv-bridge libopencv-dev nlohmann-json3-dev
 ```
 
 ## 编译
 
 ```bash
-cd ~/your_ros2_ws
+cd <ws>
 colcon build --packages-select usv_vision_gmsl_cpp
 ```
 
-如果SDK不存在，编译会跳过C++节点但不会失败。
+SDK 不存在时 CMake 跳过 C++ 节点。
 
-## 使用
+## 配置
 
-### 单相机
+```text
+config/gmsl_camera_cpp_front.yaml   # front
+config/gmsl_camera_cpp_left.yaml    # left
+config/gmsl_camera_cpp_right.yaml   # right
+config/gmsl_camera_template.yaml    # 参数模板
+config/gmsl_multi_sync.yaml         # 多相机同步
+config/calib/                       # 原生内参，按序列号命名
+```
+
+`camera_info_url` 相对驱动包 share 解析：
+
+```yaml
+camera_info_url: "config/calib/42_140100141849.json"
+```
+
+## 启动
+
+单相机：
+
 ```bash
 ros2 launch usv_vision_gmsl_cpp gmsl_camera_cpp.launch.py
 ```
 
-### 双相机
+多相机独立进程：
+
 ```bash
-ros2 launch usv_vision_gmsl_cpp dual_gmsl_cpp.launch.py
+ros2 launch usv_vision_gmsl_cpp gmsl_multi_camera.launch.py
 ```
 
-### 自定义设备
-换设备/分辨率等请编辑 config yaml 里的 `device_path` 等字段，再用 `config:` 指定：
+多相机单进程硬件同步：
+
 ```bash
-ros2 launch usv_vision_gmsl_cpp gmsl_camera_cpp.launch.py \
-  config:=$(ros2 pkg prefix usv_vision_gmsl_cpp)/share/usv_vision_gmsl_cpp/config/gmsl_camera_video2.yaml
-```
-（本 launch 不提供 `device_path:=` 命令行覆盖，避免看似生效实则被忽略。）
-
-## 配置文件
-
-- `config/gmsl_camera_cpp_front.yaml` - 前置相机
-- `config/gmsl_camera_cpp_rear.yaml` - 后置相机
-- `config/gmsl_camera_template.yaml` - 模板（完整注释）
-
-## 话题输出
-
-```
-/sensors/camera/{sensor_name}/image_raw          # sensor_msgs/Image
-/sensors/camera/{sensor_name}/camera_info        # sensor_msgs/CameraInfo
-/sensors/camera/{sensor_name}/frame_timing_json  # std_msgs/String
-/sensors/camera/{sensor_name}/driver_status      # std_msgs/String
+ros2 launch usv_vision_gmsl_cpp gmsl_sync_multi.launch.py
 ```
 
-### 按需分发（image_raw / image_algo）
+整链路（采集 + 识别 + 推流）：
 
-采集端一次成帧，在**同一个进程里**按消费者需求分发两种规格，避免同一帧被多个下游
-各自从 DDS 捞一遍、各自再转换一遍：
+```bash
+ros2 launch usv_vision jetson_gmsl_full.launch.py \
+  cameras:="['front','left','right']" \
+  inference:=false \
+  stream_mode:=internal
+```
 
-| 话题 | 尺寸 | QoS | 消费者 |
-|---|---|---|---|
-| `image_raw` + `camera_info` | 全分辨率（如 1920x1536） | 由 `image_qos_*` 决定（默认 best_effort/depth2） | 推流/录像等"要原图"的消费方 |
-| `image_algo` + `camera_info_algo` | `algo_width`×`algo_height`（默认 640） | 与 `image_raw` 同一套（当前 reliable/depth2） | `yolo_infer_node` 识别链 + rviz 人工观察 |
+`jetson_gmsl_full.launch.py` 通过 `sensor_name` 选择本包的 camera YAML。
 
-要点：
+## 话题
 
-- 两者共用同一份已转换好的 BGR 帧，差别只在一次 `cv::resize`；`camera_info` 走同一个
-  `CameraInfoLoader`，按分辨率缓存并自动缩放内参，所以算法图的内参天然与算法图分辨率一致。
-- 算法图在 `get_subscription_count() == 0` 时**不发、不 resize、不分配**，没人看就零开销。
-- QoS：发布端由 `image_qos_*` 统一控制（当前 `reliable/depth2`），订阅端一律 `best_effort/depth1`。
-  DDS 兼容方向是"提供强于等于请求"，所以 reliable 发布 + best_effort 订阅成立；
-  已实测 8.4MB×depth10×2 订阅者时 `publish()` 平均 5ms、最大 9~14ms、0 次超 33ms，
-  1.2MB×depth2 余量更大，可靠发布不会拖慢采集线程。
-- `algo_width/algo_height` 设为 ≤0 或与原始尺寸相同时不缩放，直接复用原图。
-- 参数：`enable_algo_stream`、`algo_width`、`algo_height`，见 `config/gmsl_camera_template.yaml` 注释。
+```text
+/sensors/camera/{sensor}/image_raw                # sensor_msgs/Image
+/sensors/camera/{sensor}/camera_info
+/sensors/camera/{sensor}/image_algo               # 640×512
+/sensors/camera/{sensor}/camera_info_algo
+/sensors/camera/{sensor}/image_pano               # 1280×1024
+/sensors/camera/{sensor}/image_pano/compressed    # pano_transport=jpeg
+/sensors/camera/{sensor}/camera_info_pano
+/sensors/camera/{sensor}/frame_timing_json
+/sensors/camera/{sensor}/driver_status
+```
 
-**人工观察怎么开**：rviz 直接订阅 `image_algo` 即可（默认 QoS 就能看到画面，不必改 Reliability）；
-要看检测框叠加则订阅 `/perception/camera/{sensor_name}/annotated`。之前那条独立的
-`image_debug` 话题已合并进 `image_algo`——两者是同一份像素，单开一条没有收益。
+`image_pano` 只在有订阅者时生成。`image_algo` 在 `get_subscription_count()==0` 时不 resize、不发布。
 
-> 为什么不做"真零拷贝"：ROS 2 Humble 的 loaned message 只支持定长/POD 类型，
-> `sensor_msgs/Image` 实测 `can_loan_messages() == false`，换 iceoryx/CycloneDDS 也绕不开；
-> `rclpy` 也没有 loan 接口。因此收益来自"别让同一帧被搬多份"（按需分发），而不是"让 DDS 不拷贝"。
+## 分发参数
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `publish_only_when_subscribed` | `true` | 无订阅者不发图 |
+| `enable_algo_stream` | `true` | 发布 `image_algo` |
+| `algo_width` / `algo_height` | `640` / `512` | 算法图尺寸 |
+| `algo_transport` | `raw` | `raw` / `jpeg` |
+| `enable_pano_stream` | `false`（YAML 实船 `true`） | 发布 `image_pano` |
+| `pano_width` / `pano_height` | `1280` / `1024` | 全景输入尺寸 |
+| `pano_transport` | `jpeg` | `jpeg` / `raw` |
+| `pano_jpeg_quality` | `95` | JPEG 质量 |
+
+## 内置 H.264
+
+由 `enable_internal_stream` 和 `stream_*` 参数控制；实船由 launch 的 `stream_mode:=internal` 下发：
+
+| 参数 | 说明 |
+|---|---|
+| `stream_rtsp_url` | RTSP 地址，空时由 launch 注入 `camN` |
+| `stream_width` / `stream_height` | 编码尺寸 |
+| `stream_bitrate` | 码率 |
+| `stream_fps` | 帧率 |
+| `stream_iframe_interval` / `stream_idr_interval` | 关键帧间隔 |
+
+`stream_mode:=python` 时改用 `usv_vision` 的 `rtsp_stream_node`。
 
 ## 文档
 
-**入门 / 原理**
 - [快速开始](docs/GMSL_QUICKSTART.md)
-- [硬件时间戳详细文档](docs/GMSL_HARDWARE_TIMESTAMP.md)
-- [实现总结](docs/IMPLEMENTATION_SUMMARY.md)
-
-**内参标定**
-- [相机内参说明](docs/CAMERA_INFO.md) - camera_info 字段/单位、三级兜底、FOV 反算、分辨率缩放
-- 内参样例：[config/camera_info_sample.json](config/camera_info_sample.json)
-
-**部署 / 对接**
-- [与主功能包 usv_vision 的对接](docs/INTEGRATION_WITH_USV_VISION.md) - 话题解耦、分别启动、对接自检
-- [Jetson 编译验证 Checklist](docs/JETSON_VERIFY_CHECKLIST.md) - 环境检查、补救命令、逐项验证
-
-## 与usv_vision的关系
-
-- `usv_vision` - Python节点，适用于仿真和测试
-- `usv_vision_gmsl_cpp` - C++节点，适用于实船硬件
-
-两个包发布相同格式的ROS话题，可互相替换。详见
-[与主功能包 usv_vision 的对接](docs/INTEGRATION_WITH_USV_VISION.md)。
+- [硬件时间戳](docs/GMSL_HARDWARE_TIMESTAMP.md)
+- [内参说明](docs/CAMERA_INFO.md)
+- [与 usv_vision 对接](docs/INTEGRATION_WITH_USV_VISION.md)
+- [Jetson 编译验证](docs/JETSON_VERIFY_CHECKLIST.md)
+- [多相机同步](README_MULTI_SYNC.md)

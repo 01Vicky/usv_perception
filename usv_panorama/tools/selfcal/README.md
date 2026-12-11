@@ -1,8 +1,8 @@
-# Panorama self-calibration (R / coverage)
+# 全景自标定（R / 覆盖）
 
-This tool estimates the relative rotations `R` of the three fisheye cameras and
-reports the horizon coverage/overlap.  It uses the driver package as the single
-source of native intrinsics:
+工具估计三路鱼眼相机的相对旋转 `R`，并输出水平覆盖和 overlap。它只做 R/覆盖，不优化相机内参。
+
+原生内参唯一来源：
 
 ```text
 usv_vision_gmsl_cpp/config/gmsl_camera_cpp_{front,left,right}.yaml
@@ -10,61 +10,51 @@ usv_vision_gmsl_cpp/config/gmsl_camera_cpp_{front,left,right}.yaml
   → usv_vision_gmsl_cpp/config/calib/*.json
 ```
 
-It does **not** modify the driver calibration, start cameras, change mediamtx,
-or overwrite `profiles/`.
+工具不修改驱动标定，不启动相机，不改 mediamtx，不覆盖 `profiles/`。
 
-## Quick start
+## 一键运行
 
-The camera launch must already be running, and the ROS workspace must be
-sourced.  Then:
+相机已启动，ROS/工作区环境已 source：
 
 ```bash
 ./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/new/output
 ```
 
-The script:
+脚本执行：
 
-1. checks the front/left/right `image_raw` topics and publishers;
-2. captures 12 synchronized triplets;
-3. reads the native driver intrinsics;
-4. scales them to the captured image size and estimates `R`;
-5. generates 1280×1024 intrinsics for the panorama input;
-6. writes a reviewable draft under the output directory.
+1. 检查三路 `image_raw` topic 和 publisher；
+2. 抓 12 组同步 triplets；
+3. 读取驱动原生内参；
+4. 按抓图分辨率缩放内参，估计 R；
+5. 生成 1280×1024 的 pano 内参；
+6. 在输出目录写草稿。
 
-If the camera is not publishing, the script stops with an error.  It never
-starts the camera launch automatically.
+相机未启动或 topic 不全时，脚本退出码 2，不启动相机。
 
-## Why 1920 intrinsics are converted to 1280
+## 内参转换
 
-The driver normally publishes 1920×1536 `image_raw` and 1280×1024
-`image_pano`.  The native calibration is 1920×1536.  The self-cal tool uses
-the captured size for `R` estimation and generates a separate 1280×1024 copy
-for the panorama runtime.
-
-Both copies are computed directly from the native calibration:
+实船驱动发布 1920×1536 `image_raw` 和 1280×1024 `image_pano`。原生标定是 1920×1536。工具从同一份原生内参分别计算：
 
 ```text
-native 1920×1536
-  ├─ s_capture = capture_width / 1920   → self-calibration
-  └─ s_pano    = 1280 / 1920            → calib_1280 for pano
+原生 1920×1536
+  ├─ s_capture = 抓图宽 / 1920   → 自标定
+  └─ s_pano    = 1280 / 1920     → pano 用的 calib_1280
 ```
 
-No second scaling from the 1280 copy is performed.
-
-Scaling of the Scaramuzza model:
+Scaramuzza 模型缩放：
 
 ```text
 fx, fy, cx, cy *= s
 a0 *= s
-a1 unchanged
+a1 不变
 a2 /= s
 a3 /= s²
 a4 /= s³
 ```
 
-The aspect ratio must match; a mismatch is a hard error.
+宽高比不一致时直接报错。pano 的 1280 内参从原生内参计算，不从抓图内参二次缩放。
 
-## Output
+## 输出
 
 ```text
 <out>/
@@ -86,31 +76,39 @@ The aspect ratio must match; a mismatch is a hard error.
   panorama_selfcal.jpg
 ```
 
-`panorama_extrinsics_selfcal.json` references `calib_1280/...` relative to
-itself.  `selfcal_meta.json` records the driver YAML/intrinsic paths, hashes,
-native/capture/pano resolutions and scale factors.
+`panorama_extrinsics_selfcal.json` 的 intrinsic 路径是：
 
-The output is a draft.  Review it, then copy the extrinsics JSON and
-`calib_1280/` together into a profile if you want to deploy it.
+```text
+calib_1280/front_1280x1024.json
+```
 
-## Masks
+pano 节点相对 `calib_json` 所在目录解析该路径。
 
-The runtime camera masks at `usv_vision/config/masks/{front,left,right}_mask.png`
-are used automatically when all three exist.  The masks are scaled to the
-capture resolution.  This is important for the real-boat result because the
-masks suppress non-overlap/occluded image regions.
+`selfcal_meta.json` 记录驱动 YAML/内参路径、sha256、原生/抓图/pano 分辨率和缩放比例。
 
-Disable them for a run with:
+输出是草稿。确认后把 `panorama_extrinsics_*.json` 和 `calib_1280/` 一起拷入 profile。
+
+## masks
+
+默认使用：
+
+```text
+usv_vision/config/masks/{front,left,right}_mask.png
+```
+
+三份都存在时启用，mask 会缩放到抓图分辨率。实船 R 结果依赖 mask 屏蔽非重叠/遮挡区域。
+
+关闭 masks：
 
 ```bash
 SELF_CAL_NO_MASKS=1 ./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/out
 ```
 
-or pass `--no-masks` to `panorama_selfcal.py`.
+或直接给 `panorama_selfcal.py` 传 `--no-masks`。
 
-## Offline use / regression
+## 离线回归
 
-Use existing triplets and skip ROS/camera checks:
+使用已有 triplets，跳过 ROS/相机检查：
 
 ```bash
 SELF_CAL_TRIPLETS=/path/to/triplets \
@@ -118,7 +116,7 @@ SELF_CAL_NAME=offline_test \
 ./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/new/output
 ```
 
-For an indoor profile, point the canvas template at the indoor profile:
+室内 profile：
 
 ```bash
 SELF_CAL_PROFILE=profiles/indoor_1280_full \
@@ -127,25 +125,21 @@ SELF_CAL_TRIPLETS=/path/to/indoor/triplets \
 ./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/new/output
 ```
 
-The default profile is `profiles/realboat_m8_20261211`.  Its canvas (including
-the current pitch range and feather) is reused; only `R` and intrinsic paths
-are replaced.  `seam_right_bias_deg` remains a runtime YAML parameter and is
-not touched by this tool.
+默认 profile 是 `profiles/realboat_m8_20261211`，输出沿用该 profile 的 canvas（pitch/feather），只替换 R 和 intrinsic 路径。`seam_right_bias_deg` 保持运行 YAML 参数，工具不改它。
 
-## Dependencies
+离线运行时，`triplets/` 保留在 `SELF_CAL_TRIPLETS` 指定的位置，输出目录只复制 `capture_meta.json`（存在时）。
 
-ROS 2 Humble provides `rclpy` and `sensor_msgs`; install the Python packages
-with:
+## 依赖
+
+ROS 2 Humble 提供 `rclpy` 和 `sensor_msgs`。Python 依赖：
 
 ```bash
 python3 -m pip install -r usv_panorama/tools/selfcal/requirements.txt
 ```
 
-The offline calibration needs `numpy`, `opencv-python` and `PyYAML`.
+离线自标定需要 `numpy`、`opencv-python`、`PyYAML`。
 
-## Parameters
-
-`panorama_selfcal.py` can also be used directly:
+## 直接调用
 
 ```bash
 python3 usv_panorama/tools/selfcal/panorama_selfcal.py \
@@ -157,22 +151,16 @@ python3 usv_panorama/tools/selfcal/panorama_selfcal.py \
   --max 12
 ```
 
-Use `--help` for all options.  Normal use should go through
-`run_selfcal.sh`, which exposes only the output directory.
+完整参数用 `--help`。正常使用走 `run_selfcal.sh`，只暴露输出目录。
 
-## Failure modes
+## 失败条件
 
-- `ros2` missing: source the ROS/workspace environment first.
-- missing camera topic/publisher: start the existing camera launch first; the
-  tool does not start it.
-- fewer than N synchronized triplets: capture fails; partial files are kept for
-  inspection but self-calibration is not run.
-- aspect ratio mismatch between a driver intrinsic and the capture resolution:
-  hard error.
-- fewer than 12 SIFT matches for a pair: calibration fails; capture a more
-  textured/static scene.
+- 没有 `ros2`：先 source ROS/工作区环境。
+- 缺少相机 topic/publisher：先启动现有相机 launch；工具不启动相机。
+- 同步 triplets 少于 N 组：capture 退出码 1，不进入自标定。
+- 驱动内参与抓图宽高比不一致：直接报错。
+- 某一对 SIFT 匹配少于 12：自标定失败；重新选择有纹理的静态场景。
 
-## Scope
+## 范围
 
-Only `R` and coverage are estimated.  Intrinsics are not optimized.  The pano
-runtime uses the generated 1280 intrinsics; there is no runtime C++ scaling.
+只估计 R 和覆盖。内参不优化。pano 运行时使用生成的 1280 内参，不做 C++ 动态缩放。

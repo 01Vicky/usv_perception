@@ -1,3 +1,6 @@
+> 历史二阶段测试流程。`vision_test/` 脚本不在当前分支，命令不能直接执行。
+> 当前入口见 [usv_vision/README.md](../../README.md)。
+
 # 视觉测试（二阶段 4.1.1–4.1.24）
 
 > **当前状态：脚本就绪 + 板上预演过，还不是正式测试。**
@@ -8,7 +11,7 @@
 |---|---|
 | `vision_test/vision_test_record.sh`（工作区根目录） | 板上：录消息包 + 参数快照 + 节点话题快照 + tegrastats |
 | `vision_test/vision_eval.py`（工作区根目录） | 离线：读包 → 出报告（按计划表填空顺序，可整段复制） |
-| `docs/视觉测试.md` | 本文件：用法、口径、预演结果、缺口 |
+| `docs/archive/vision_test_plan.md` | 本文件：用法、口径、预演结果、缺口 |
 
 两个文件，一条命令。
 

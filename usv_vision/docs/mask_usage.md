@@ -35,15 +35,15 @@
 ### 蒙板文件存放 / 命名
 - 蒙板统一放在源码目录 `usv_vision/config/masks/`，按相机命名（如 `front.png`）。
   该目录已含样板 `front.png`（可用作起点）。
-- 样板也安装到 `share/usv_vision/config/masks/`。建议复制到可写的标定目录后修改，
+- 样板也安装到 `share/usv_vision/config/masks/`。复制到可写的标定目录后修改，
   再通过 `mask_path` 指定绝对路径；不要直接改安装目录中的样板。
 
 ### 路径解析（重要）
 - `mask_path` 填**相对路径**时以节点运行目录为基准。一般会在工作区根
   工作区根目录下 `ros2 run/launch`，此时用工作区根相对路径
   `src/usv_perception/usv_vision/config/masks/front.png`（当前 yaml 默认值）可命中。
-- 若运行目录不同或部署机路径不同，**请填绝对路径**，以免找不到蒙板。
-- 工具里的**输入原图**建议用绝对路径（截图/底图存哪就用哪），**输出蒙板**落到
+- 运行目录不同或部署机路径不同时，用绝对路径。
+- 工具里的**输入原图**用绝对路径（截图/底图存哪就用哪），**输出蒙板**落到
   `config/masks/front.png`。
 
 ---
@@ -212,5 +212,4 @@ view mask active (WxH): N ignore px
   （忽略区会红色高亮）。
 - 验收标准：**蒙板盖住的目标在 mask 下消失；识别区目标仍保留**。
 
-> 模型需能在所用解释器内加载（本机脱 ROS 用 venv-trt；`.engine` 可能与本机
-> TensorRT 不匹配导致无法反序列化，可换 `.pt`/`.onnx`）。
+> 模型需能在所用解释器内加载。`.engine` 与 TensorRT 版本不匹配时无法反序列化，改用 `.pt`/`.onnx`。

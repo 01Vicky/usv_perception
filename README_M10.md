@@ -1,6 +1,8 @@
-# usv_perception（10 米船视觉） 2026-12-02
+# usv_perception（10 米船视觉） 2026-12-02 历史快照
 
-本仓库是 10 米船实船视觉代码快照，来源于板子工作区
+> 本页是 2026-12-02 的两包快照，不包含 `usv_panorama`、profiles 和自标定。当前入口见 [README.md](README.md)。
+
+本页记录的是当时板子工作区
 `/media/nvidia/nvme0n1pnvme0n1p1/usv_ws_test/src/usv_perception/` 下的两个包：
 
 - `usv_vision/`：识别、推流、掩膜、类别名解析、engine 导出与蒙板工具（Python）

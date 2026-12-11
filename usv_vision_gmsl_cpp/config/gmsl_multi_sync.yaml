@@ -35,8 +35,4 @@ gmsl_multi_camera_sync_node:
     algo_width: 640
     algo_height: 640
 
-# 未来扩展示例（3相机）：
-# cameras:
-#   devices: ["/dev/video0", "/dev/video1", "/dev/video2"]
-#   sensor_names: ["front", "rear", "left"]
-#   topics: ["/sensors/camera/front/image_raw", "/sensors/camera/rear/image_raw", "/sensors/camera/left/image_raw"]
+# 扩展方式：devices / sensor_names / topics 三个数组按相同下标对应，支持 2-8 路。

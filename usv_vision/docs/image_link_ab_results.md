@@ -1,3 +1,5 @@
+> 历史记录（2026-11）。当前代码和默认参数见 [usv_vision/README.md](../README.md) 与 [parameters.md](parameters.md)。
+
 # 图像链路改造：全量对比记录（2026-11-07）
 
 测试平台：NVIDIA Jetson AGX Orin 32GB（L4T R36.4.7 / JetPack 6.2.1 / CUDA 12.6 / TensorRT 10.3.0）

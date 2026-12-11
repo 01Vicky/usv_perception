@@ -43,7 +43,7 @@ JSON 格式，参考 `config/camera_info_sample.json`：
 | `focal_length.fy` | ✅ | y 方向焦距 | **像素** | `K[4]` |
 | `principal_point.cx` | ✅ | 主点（光心）x 坐标 | **像素** | `K[2]` |
 | `principal_point.cy` | ✅ | 主点（光心）y 坐标 | **像素** | `K[5]` |
-| `resolution.width/height` | 建议 | 标定时的图像分辨率 | 像素 | 用于自动缩放（见第四节） |
+| `resolution.width/height` | 必需 | 标定时的图像分辨率 | 像素 | 用于自动缩放（见第四节） |
 | `dist_coeffs` | 可选 | 畸变系数 | 无量纲 | `D`，`distortion_model="plumb_bob"` |
 
 **字段别名**（兼容 OpenCV 常见命名，任选其一）：
@@ -71,7 +71,7 @@ fx = F_mm / pixel_size_mm_x      （F_mm 为镜头物理焦距，pixel_size 为�
 
 ## 三、规格书 FOV 兜底（无标定时的近似方案）
 
-实船相机还没来得及标定时，可在 config 里填规格书标称视场角作保底：
+无标定文件时，可在 config 里填规格书标称视场角作兜底：
 
 ```yaml
 /**:
@@ -93,7 +93,7 @@ cy = height / 2
 
 - 只填一个方向（另一个填 0）也可用，缺的方向用已算出的焦距补齐，避免 0 焦距
 - 两者都为 0（或都不填）→ 退回空标定
-- **这是近似值**：无畸变校正、假设主点在正中，精度不如实测标定，仅供粗略估算过渡用
+- 该路径无畸变校正，并假设主点在图像中心；精度低于实测标定。
 
 单位提醒：`fov_x_deg`/`fov_y_deg` 单位是**度（degree）**，不是弧度。
 
@@ -123,9 +123,9 @@ fy *= sy;  cy *= sy
 ```yaml
 /**:
   ros__parameters:
-    camera_info_url: "/home/ww/音乐/miwen/usv_vision_gmsl_cpp/config/camera_info_sample.json"
+    camera_info_url: "config/calib/42_140100141849.json"
 ```
 
-- 路径为**普通文件绝对路径**，不是 ROS 的 `file://` URL
+- 相对路径按驱动包 share 目录解析；也支持绝对路径
 - 留空 `""` → 进入 FOV / 空标定兜底
-- 文件不存在或解析失败 → 打 ERROR 日志并降级兜底，节点不崩
+- 文件不存在或解析失败 → 打 ERROR 日志并降级兜底，节点继续出图
