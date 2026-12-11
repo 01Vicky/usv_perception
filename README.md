@@ -81,6 +81,13 @@ ros2 run usv_panorama panorama_node --ros-args \
   --params-file usv_panorama/config/panorama_boat_1280_full.yaml
 ```
 
+也可以使用 launch，并通过 `params_file` 指定配置：
+
+```bash
+ros2 launch usv_panorama panorama.launch.py \
+  params_file:=usv_panorama/config/panorama_boat_1280_full.yaml
+```
+
 推流：
 
 ```bash
