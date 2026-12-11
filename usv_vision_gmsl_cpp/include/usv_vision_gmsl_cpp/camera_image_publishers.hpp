@@ -65,6 +65,9 @@ struct FramePublishInfo
     int algo_height = 0;
     bool raw_published = false;
     bool algo_published = false;
+    int pano_width = 0;
+    int pano_height = 0;
+    bool pano_published = false;
 };
 
 struct CameraImagePublisherOptions
@@ -106,6 +109,15 @@ struct CameraImagePublisherOptions
     bool enable_algo = true;
     int algo_width = 640;
     int algo_height = 640;
+
+    // 全景输入流：独立于 image_algo，默认 1280x1024 JPEG，只在有订阅者时生成
+    std::string pano_image_topic;
+    std::string pano_info_topic;
+    bool enable_pano = false;
+    int pano_width = 1280;
+    int pano_height = 1024;
+    std::string pano_transport = "jpeg";   // jpeg | raw
+    int pano_jpeg_quality = 95;
 };
 
 class CameraImagePublishers
@@ -143,6 +155,21 @@ public:
                     options_.algo_info_topic, make_algo_qos());
             }
         }
+
+        if (options_.enable_pano && !options_.pano_image_topic.empty()) {
+            if (options_.pano_transport == "jpeg") {
+                pano_compressed_pub_ =
+                    node_->create_publisher<sensor_msgs::msg::CompressedImage>(
+                        options_.pano_image_topic + "/compressed", make_algo_qos());
+            } else {
+                pano_pub_ = node_->create_publisher<sensor_msgs::msg::Image>(
+                    options_.pano_image_topic, make_algo_qos());
+            }
+            if (!options_.pano_info_topic.empty()) {
+                pano_info_pub_ = node_->create_publisher<sensor_msgs::msg::CameraInfo>(
+                    options_.pano_info_topic, make_algo_qos());
+            }
+        }
     }
 
     /// 发布一帧：image_raw(+camera_info) → image_algo(+camera_info_algo)
@@ -163,6 +190,7 @@ public:
 
         publish_raw(bgr, header, info);
         publish_algo(bgr, bgra_src, header, info);
+        publish_pano(bgr, bgra_src, header, info);
         return info;
     }
 
@@ -286,6 +314,78 @@ private:
         }
     }
 
+    void publish_pano(
+        const cv::Mat & bgr,
+        const cv::Mat * bgra_src,
+        const std_msgs::msg::Header & header,
+        FramePublishInfo & info)
+    {
+        if (!options_.enable_pano) {
+            return;
+        }
+        if (pano_pub_ == nullptr && pano_compressed_pub_ == nullptr &&
+            pano_info_pub_ == nullptr)
+        {
+            return;
+        }
+        const bool pano_wanted =
+            (pano_pub_ != nullptr && pano_pub_->get_subscription_count() > 0U) ||
+            (pano_compressed_pub_ != nullptr &&
+             pano_compressed_pub_->get_subscription_count() > 0U) ||
+            (pano_info_pub_ != nullptr &&
+             pano_info_pub_->get_subscription_count() > 0U);
+        if (options_.publish_only_when_subscribed && !pano_wanted) {
+            return;
+        }
+
+        const cv::Mat * source = &bgr;
+        if (options_.pano_width > 0 && options_.pano_height > 0 &&
+            (options_.pano_width != bgr.cols || options_.pano_height != bgr.rows))
+        {
+            bool resized = false;
+            if (options_.algo_resize_backend == "cuda" && bgra_src != nullptr &&
+                !bgra_src->empty())
+            {
+                resized = gpu_resize_bgra_to_bgr(
+                    *bgra_src, pano_mat_, options_.pano_width, options_.pano_height);
+            }
+            if (!resized) {
+                cv::resize(
+                    bgr, pano_mat_, cv::Size(options_.pano_width, options_.pano_height),
+                    0, 0, cv::INTER_LINEAR);
+            }
+            source = &pano_mat_;
+        }
+
+        if (pano_compressed_pub_ != nullptr) {
+            std::vector<uchar> buf;
+            const std::vector<int> params{
+                cv::IMWRITE_JPEG_QUALITY, options_.pano_jpeg_quality};
+            if (cv::imencode(".jpg", *source, buf, params) && !buf.empty()) {
+                sensor_msgs::msg::CompressedImage msg;
+                msg.header = header;
+                msg.format = "jpeg";
+                msg.data = std::move(buf);
+                pano_compressed_pub_->publish(msg);
+            }
+        } else if (pano_pub_ != nullptr) {
+            auto msg = cv_bridge::CvImage(header, "bgr8", *source).toImageMsg();
+            pano_pub_->publish(*msg);
+        }
+        info.pano_width = source->cols;
+        info.pano_height = source->rows;
+        info.pano_published = true;
+
+        if (pano_info_pub_ != nullptr &&
+            (!options_.publish_only_when_subscribed ||
+             pano_info_pub_->get_subscription_count() > 0U))
+        {
+            auto info_msg = info_loader_->get(info.pano_width, info.pano_height);
+            info_msg.header = header;
+            pano_info_pub_->publish(info_msg);
+        }
+    }
+
     rclcpp::QoS make_algo_qos() const
     {
         const int depth = std::max(1, options_.algo_depth);
@@ -319,8 +419,12 @@ private:
     rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr algo_pub_;
     rclcpp::Publisher<sensor_msgs::msg::CompressedImage>::SharedPtr algo_compressed_pub_;
     rclcpp::Publisher<sensor_msgs::msg::CameraInfo>::SharedPtr algo_info_pub_;
+    rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr pano_pub_;
+    rclcpp::Publisher<sensor_msgs::msg::CompressedImage>::SharedPtr pano_compressed_pub_;
+    rclcpp::Publisher<sensor_msgs::msg::CameraInfo>::SharedPtr pano_info_pub_;
 
     cv::Mat algo_mat_;   // 算法图复用缓冲
+    cv::Mat pano_mat_;   // 全景输入复用缓冲
 };
 
 }  // namespace usv_vision_gmsl_cpp

@@ -1,36 +1,112 @@
-# usv_perception（视觉链路 / ARM 侧）
+# usv_perception（视觉链路 / 实船 M10）
 
-无人艇（USV）视觉链路：**Miivii GMSL 相机 → C++ 采集/按需分发 → YOLO TensorRT 识别 → RTSP 回传**。
-本仓库只包含视觉相关的两个 ROS 2 包：
+三相机视觉链路：
+
+```text
+GMSL 相机
+  → usv_vision_gmsl_cpp（采集/按需分发）
+  → usv_panorama（三相机鱼眼全景）
+  → H.264 / RTSP
+```
+
+## 视觉功能包
 
 | 包 | 职责 |
 |---|---|
-| `usv_vision_gmsl_cpp` | C++ 采集节点：SDK 取帧 → 按需分发 `image_raw`(全分辨率) / `image_algo`(640) → **内置 H.264 硬件编码推流** |
-| `usv_vision` | Python 侧：`yolo_infer_node`（TensorRT 推理）、`rtsp_stream_node`（旧推流路径，保留回退）、launch 与配置 |
+| `usv_vision_gmsl_cpp` | C++ GMSL 采集：`image_raw` 全分辨率、`image_algo` 640、`image_pano` 1280 JPEG、内置 H.264 |
+| `usv_panorama` | 三相机鱼眼全景：CUDA remap/blend、ROS Image、H.264 推流 |
+| `usv_vision` | YOLO TensorRT 推理、旧 Python 推流回退、launch 和配置 |
 
-## 性能（Jetson AGX Orin 32GB，三路相机全开，锁频实测）
+## 全景链路
 
-| 指标 | 改造前（Python 推流） | 现在（C++ 内置推流） |
-|---|---|---|
-| 视觉 CPU | 3.69 核 | **2.90 核（−21%）** |
-| 整机 CPU | 51.8% | **41.8%** |
-| 推流成本 | 1.50 核 | **0.70 核（−53%）** |
-| 内存 | 10.17 GB | 9.57 GB |
-| 帧率 / 画质 | 30Hz / 1920×1536 | 30Hz / 1920×1536（PSNR 43.8dB） |
+```text
+三路相机原生 1920×1536@30
+  → image_pano/compressed 1280×1024 JPEG Q95
+  → panorama_node（CUDA）
+  → ROS: 3019×1317（实船 190.2° 覆盖）
+  → H264: 3008×1312 @30fps, 8Mbps
+  → rtsp://127.0.0.1:8554/panorama
+```
+
+实船配置：
+
+```text
+usv_panorama/config/panorama_boat_1280_full.yaml
+usv_panorama/config/panorama_extrinsics_boat_1280_full.json
+usv_panorama/config/calib_1280/
+```
+
+当前实船使用 **m8** 接缝参数：
+
+```yaml
+feather_deg: 8.0
+seam_right_bias_deg: -8.0
+sync_slop_ms: 30.0
+max_age_ms: 200.0
+latest_fallback: false
+```
+
+原版参数保留在：
+
+```text
+profiles/realboat_baseline/
+```
+
+## 构建
+
+```bash
+colcon build --packages-select \
+  usv_vision_gmsl_cpp usv_panorama usv_vision \
+  --cmake-args \
+  -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc \
+  -DCMAKE_CUDA_ARCHITECTURES=87
+```
 
 ## 启动
 
-```bash
-# 默认：C++ 内置推流
-ros2 launch usv_vision jetson_gmsl_full.launch.py "cameras:=['front','right','left']" "inference:=true"
+相机原始命令保持不变：
 
-# 回退到旧 Python 推流 / 关闭推流
-ros2 launch usv_vision jetson_gmsl_full.launch.py "cameras:=['front','right','left']" "stream_mode:=python"
-ros2 launch usv_vision jetson_gmsl_full.launch.py "cameras:=['front','right','left']" "stream_mode:=off"
+```bash
+ros2 launch usv_vision jetson_gmsl_full.launch.py \
+  cameras:="['front','left','right']" \
+  inference:=false \
+  stream_mode:=internal \
+  stream_overlay:=raw
 ```
 
-## 文档
+全景节点单独启动：
 
-- 参数手册与资源分配开关：`usv_vision/docs/parameters.md`
-- 性能实测与结论：`usv_vision/docs/image_link_ab_results.md`
-- M3（内置编码推流）设计：`usv_vision_gmsl_cpp/docs/m3_internal_encode_design.md`
+```bash
+ros2 run usv_panorama panorama_node --ros-args \
+  --params-file usv_panorama/config/panorama_boat_1280_full.yaml
+```
+
+推流：
+
+```bash
+ros2 service call /panorama_node/start_record std_srvs/srv/Trigger "{}"
+ros2 service call /panorama_node/stop_record std_srvs/srv/Trigger "{}"
+```
+
+注意：当前 `start_record` 仅启动 pano 的 H.264 推流，mediamtx `record` 仍由外部配置控制。
+
+## 目录
+
+```text
+usv_panorama/
+usv_vision_gmsl_cpp/
+usv_vision/
+profiles/
+  realboat_m8_20261211/
+  realboat_baseline/
+docs/
+  realboat_m8_20261211.md
+README_M10.md
+```
+
+## 已知限制
+
+- 实船相机 header stamp 曾出现跳变；时间同步后重启相机和 pano 可恢复。
+- `latest_fallback` 默认关闭；开启后会在时间戳配对失败时用三路最新帧，可能带来近场重影/陈旧帧。
+- 全垂直画面下 front-right 近场仍有轻微重影，m8 是当前较合适的接缝参数，但不是彻底消除。
+- 当前 `usv_panorama` 的 H.264 输出是 16 对齐的 3008×1312，ROS 输出仍是 3019×1317。

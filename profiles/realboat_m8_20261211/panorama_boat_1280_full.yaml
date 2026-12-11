@@ -1,0 +1,26 @@
+panorama_node:
+  ros__parameters:
+    front_topic: "/sensors/camera/front/image_pano/compressed"
+    left_topic: "/sensors/camera/left/image_pano/compressed"
+    right_topic: "/sensors/camera/right/image_pano/compressed"
+    output_topic: "/perception/camera/panorama/image_raw"
+    status_topic: "/perception/camera/panorama/status"
+    calib_json: "/media/nvidia/nvme0n1pnvme0n1p1/usv_ws_test/src/usv_perception/usv_panorama/config/panorama_extrinsics_boat_1280_full.json"
+    intrinsic_dir: ""
+    input_compressed: true
+    sync_slop_ms: 30.0
+    max_age_ms: 200.0
+    publish_status: true
+    latest_fallback: false
+    seam_right_bias_deg: -8.0
+    record_rtsp_url: "rtsp://127.0.0.1:8554/panorama"
+    record_out_width: 0
+    record_out_height: 1312
+    record_bitrate: 8000000
+    record_fps: 30
+    record_iframe_interval: 30
+    record_idr_interval: 30
+    record_preset_level: 1
+    record_control_rate: 1
+    record_queue_depth: 3
+    record_warmup_ms: 0

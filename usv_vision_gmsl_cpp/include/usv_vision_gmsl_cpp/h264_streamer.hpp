@@ -35,6 +35,11 @@ struct H264StreamerOptions
   int control_rate = 1;      // 1 = CBR
   int preset_level = 1;
   bool insert_sps_pps = true;
+  // true: 按帧号生成 PTS/DTS（fps 固定），适合录像，避免编码器启动造成时间轴空洞；
+  // false: appsrc do-timestamp=true，使用墙钟（原采集推流行为）。
+  bool use_sequence_timestamps = false;
+  // 管线启动后的预热秒数：丢弃这段帧，避免编码器未就绪时在文件开头留空洞。
+  double startup_warmup_sec = 0.0;
   double reconnect_delay_sec = 3.0;
   size_t queue_depth = 3;    // 队列里最多留几帧（超过丢旧帧）
 
@@ -113,6 +118,7 @@ private:
   // GStreamer 句柄（仅在推流线程内使用）
   void * pipeline_ = nullptr;
   void * appsrc_ = nullptr;
+  uint64_t pts_frame_ = 0;
 };
 
 }  // namespace usv_vision_gmsl_cpp

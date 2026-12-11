@@ -1,0 +1,55 @@
+{
+  "canvas": {
+    "f_c": 900.0,
+    "yaw_min_deg": -99.62,
+    "yaw_max_deg": 92.59,
+    "pitch_min_deg": -36.38,
+    "pitch_max_deg": 36.0,
+    "feather_deg": 8.0
+  },
+  "cameras": {
+    "front": {
+      "intrinsic": "/media/nvidia/nvme0n1pnvme0n1p1/usv_ws_test/src/usv_perception/usv_panorama/config/calib_1280/front_1280x1024.json",
+      "R": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "left": {
+      "intrinsic": "/media/nvidia/nvme0n1pnvme0n1p1/usv_ws_test/src/usv_perception/usv_panorama/config/calib_1280/left_1280x1024.json",
+      "R": [
+        0.6401914265,
+        -0.0785406444,
+        -0.7641899663,
+        0.0659977403,
+        0.996705214,
+        -0.0471488555,
+        0.7653752254,
+        -0.0202505179,
+        0.6432656378
+      ]
+    },
+    "right": {
+      "intrinsic": "/media/nvidia/nvme0n1pnvme0n1p1/usv_ws_test/src/usv_perception/usv_panorama/config/calib_1280/right_1280x1024.json",
+      "R": [
+        0.7006005462,
+        0.0388911688,
+        0.7124930538,
+        -0.0512378879,
+        0.9986779378,
+        -0.0041298086,
+        -0.7117117068,
+        -0.033613293,
+        0.7016670101
+      ]
+    }
+  },
+  "source": "real boat self-cal, 1280 input, 72.4deg"
+}

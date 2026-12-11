@@ -3,6 +3,7 @@
 
 #include <gst/app/gstappsrc.h>
 #include <gst/gst.h>
+#include <gst/gstutils.h>
 
 #include <opencv2/imgproc.hpp>
 
@@ -78,7 +79,8 @@ std::string build_pipeline_desc(const H264StreamerOptions & o)
   const int ow = (o.out_width  > 0) ? o.out_width  : o.width;
   const int oh = (o.out_height > 0) ? o.out_height : o.height;
   std::ostringstream s;
-  s << "appsrc name=src is-live=true block=false format=time do-timestamp=true "
+  s << "appsrc name=src is-live=true block=false format=time do-timestamp="
+    << (o.use_sequence_timestamps ? "false" : "true") << " "
     << "caps=video/x-raw,format=BGRx,width=" << o.width << ",height=" << o.height
     << ",framerate=" << o.fps << "/1 ! "
     << "queue name=q1 max-size-buffers=6 max-size-bytes=33554432 "
@@ -117,6 +119,7 @@ bool H264Streamer::start(const H264StreamerOptions & opts, std::string * err)
   }
   opts_ = opts;
   if (opts_.queue_depth == 0) {opts_.queue_depth = 1;}
+  pts_frame_ = 0;
   stop_requested_ = false;
   {
     std::lock_guard<std::mutex> lock(mtx_);
@@ -186,6 +189,7 @@ void H264Streamer::worker_loop()
   gst_init(nullptr, nullptr);
   bool pipeline_up = false;
   Clock::time_point retry_at = Clock::now();
+  Clock::time_point warmup_until = Clock::now();
 
   while (running_.load()) {
     if (!pipeline_up) {
@@ -197,6 +201,8 @@ void H264Streamer::worker_loop()
       if (build_pipeline(&err)) {
         pipeline_up = true;
         healthy_.store(true);
+        warmup_until = Clock::now() + std::chrono::milliseconds(
+          static_cast<int>(std::max(0.0, opts_.startup_warmup_sec) * 1000.0));
       } else {
         {
           std::lock_guard<std::mutex> lock(mtx_);
@@ -235,6 +241,10 @@ void H264Streamer::worker_loop()
     }
 
     if (item.frame) {
+      if (opts_.startup_warmup_sec > 0.0 && Clock::now() < warmup_until) {
+        // 编码器/NVMM 管线刚建好时先丢帧；不让这些帧进入 PTS 序列。
+        continue;
+      }
       // 叠加在推流线程做：采集线程只负责拷贝 + 入队
       if (!item.boxes.empty()) {
         draw_overlay_frame(item.frame, item.boxes, opts_);
@@ -243,6 +253,13 @@ void H264Streamer::worker_loop()
       GstBuffer * gbuf = gst_buffer_new_wrapped_full(
         GST_MEMORY_FLAG_READONLY, holder->get()->data(), holder->get()->size(),
         0, holder->get()->size(), holder, frame_unref);
+      if (opts_.use_sequence_timestamps) {
+        const guint64 fps = static_cast<guint64>(std::max(1, opts_.fps));
+        const GstClockTime pts = gst_util_uint64_scale(pts_frame_++, GST_SECOND, fps);
+        GST_BUFFER_PTS(gbuf) = pts;
+        GST_BUFFER_DTS(gbuf) = pts;
+        GST_BUFFER_DURATION(gbuf) = gst_util_uint64_scale(1, GST_SECOND, fps);
+      }
       GstFlowReturn ret = GST_FLOW_OK;
       {
         std::lock_guard<std::mutex> lock(mtx_);

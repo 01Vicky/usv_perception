@@ -1,0 +1,12 @@
+panorama_node:
+  ros__parameters:
+    front_topic: "/sensors/camera/front/image_raw"
+    left_topic: "/sensors/camera/left/image_raw"
+    right_topic: "/sensors/camera/right/image_raw"
+    output_topic: "/perception/camera/panorama/image_raw"
+    status_topic: "/perception/camera/panorama/status"
+    calib_json: ""          # empty -> <usv_panorama share>/config/panorama_extrinsics.json
+    intrinsic_dir: ""       # empty -> <usv_vision_gmsl_cpp share>
+    sync_slop_ms: 8.0
+    max_age_ms: 200.0
+    publish_status: true

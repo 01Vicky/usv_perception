@@ -236,6 +236,27 @@ public:
         pub_opts.algo_width = static_cast<int>(this->get_parameter("algo_width").as_int());
         pub_opts.algo_height = static_cast<int>(this->get_parameter("algo_height").as_int());
 
+        // 全景输入流：独立于 image_algo，默认 1280x1024 JPEG
+        this->declare_parameter("enable_pano_stream", false);
+        this->declare_parameter("pano_width", 1280);
+        this->declare_parameter("pano_height", 1024);
+        this->declare_parameter("pano_transport", std::string("jpeg"));
+        this->declare_parameter("pano_jpeg_quality", 95);
+        pub_opts.pano_image_topic = camera_base + "/image_pano";
+        pub_opts.pano_info_topic = camera_base + "/camera_info_pano";
+        pub_opts.enable_pano = this->get_parameter("enable_pano_stream").as_bool();
+        pub_opts.pano_width = static_cast<int>(this->get_parameter("pano_width").as_int());
+        pub_opts.pano_height = static_cast<int>(this->get_parameter("pano_height").as_int());
+        pub_opts.pano_transport = this->get_parameter("pano_transport").as_string();
+        if (pub_opts.pano_transport != "raw" && pub_opts.pano_transport != "jpeg") {
+            RCLCPP_WARN(this->get_logger(),
+                "pano_transport=%s 非法（只支持 raw|jpeg），按 jpeg 运行",
+                pub_opts.pano_transport.c_str());
+            pub_opts.pano_transport = "jpeg";
+        }
+        pub_opts.pano_jpeg_quality =
+            static_cast<int>(this->get_parameter("pano_jpeg_quality").as_int());
+
         images_ = std::make_unique<usv_vision_gmsl_cpp::CameraImagePublishers>(
             this, info_loader_, pub_opts);
 
