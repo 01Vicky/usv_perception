@@ -7,22 +7,9 @@ from ament_index_python.packages import get_package_share_directory
 import os
 
 
-def _default_params_file(share_dir):
-    """Pick a sensible default without breaking older installations."""
-    for name in (
-        "panorama_boat_1280_full.yaml",
-        "panorama_indoor_swapped_1280_full.yaml",
-        "panorama.yaml",
-    ):
-        path = os.path.join(share_dir, "config", name)
-        if os.path.exists(path):
-            return path
-    return os.path.join(share_dir, "config", "panorama.yaml")
-
-
 def generate_launch_description():
     share = get_package_share_directory("usv_panorama")
-    default_params = _default_params_file(share)
+    default_params = os.path.join(share, "config", "panorama.yaml")
 
     params_file_arg = DeclareLaunchArgument(
         "params_file",
