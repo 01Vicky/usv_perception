@@ -5,7 +5,7 @@ panorama_node:
     right_topic: "/sensors/camera/right/image_pano/compressed"
     output_topic: "/perception/camera/panorama/image_raw"
     status_topic: "/perception/camera/panorama/status"
-    calib_json: "/media/nvidia/nvme0n1pnvme0n1p1/usv_ws_test/src/usv_perception/usv_panorama/config/panorama_extrinsics_boat_1280_full.json"
+    calib_json: "profiles/realboat_m8_20261211/panorama_extrinsics_boat_1280_full.json"
     intrinsic_dir: ""
     input_compressed: true
     sync_slop_ms: 30.0

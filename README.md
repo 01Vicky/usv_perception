@@ -28,12 +28,13 @@ GMSL 相机
   → rtsp://127.0.0.1:8554/panorama
 ```
 
-实船配置：
+配置按机器放在 profiles：
 
 ```text
-usv_panorama/config/panorama_boat_1280_full.yaml
-usv_panorama/config/panorama_extrinsics_boat_1280_full.json
-usv_panorama/config/calib_1280/
+profiles/realboat_m8_20261211/
+profiles/realboat_baseline/
+profiles/indoor_1280_full/
+profiles/indoor_1280_34/
 ```
 
 当前实船使用 **m8** 接缝参数：
@@ -78,14 +79,14 @@ ros2 launch usv_vision jetson_gmsl_full.launch.py \
 
 ```bash
 ros2 run usv_panorama panorama_node --ros-args \
-  --params-file usv_panorama/config/panorama_boat_1280_full.yaml
+  --params-file profiles/realboat_m8_20261211/panorama_boat_1280_full.yaml
 ```
 
 也可以使用 launch，并通过 `params_file` 指定配置：
 
 ```bash
 ros2 launch usv_panorama panorama.launch.py \
-  params_file:=usv_panorama/config/panorama_boat_1280_full.yaml
+  params_file:=profiles/realboat_m8_20261211/panorama_boat_1280_full.yaml
 ```
 
 推流：
@@ -106,6 +107,8 @@ usv_vision/
 profiles/
   realboat_m8_20261211/
   realboat_baseline/
+  indoor_1280_full/
+  indoor_1280_34/
 docs/
   realboat_m8_20261211.md
 README_M10.md

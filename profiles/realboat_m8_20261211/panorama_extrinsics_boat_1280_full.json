@@ -9,7 +9,7 @@
   },
   "cameras": {
     "front": {
-      "intrinsic": "/media/nvidia/nvme0n1pnvme0n1p1/usv_ws_test/src/usv_perception/usv_panorama/config/calib_1280/front_1280x1024.json",
+      "intrinsic": "calib_1280/front_1280x1024.json",
       "R": [
         1,
         0,
@@ -23,7 +23,7 @@
       ]
     },
     "left": {
-      "intrinsic": "/media/nvidia/nvme0n1pnvme0n1p1/usv_ws_test/src/usv_perception/usv_panorama/config/calib_1280/left_1280x1024.json",
+      "intrinsic": "calib_1280/left_1280x1024.json",
       "R": [
         0.6401914265,
         -0.0785406444,
@@ -37,7 +37,7 @@
       ]
     },
     "right": {
-      "intrinsic": "/media/nvidia/nvme0n1pnvme0n1p1/usv_ws_test/src/usv_perception/usv_panorama/config/calib_1280/right_1280x1024.json",
+      "intrinsic": "calib_1280/right_1280x1024.json",
       "R": [
         0.7006005462,
         0.0388911688,

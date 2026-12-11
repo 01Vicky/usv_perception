@@ -85,8 +85,16 @@ public:
         "/config/panorama_extrinsics.json";
     }
     if (intrinsic_dir_.empty()) {
-      intrinsic_dir_ =
-        ament_index_cpp::get_package_share_directory("usv_vision_gmsl_cpp");
+      try {
+        intrinsic_dir_ =
+          ament_index_cpp::get_package_share_directory("usv_vision_gmsl_cpp");
+      } catch (const std::exception & e) {
+        RCLCPP_WARN(
+          get_logger(),
+          "usv_vision_gmsl_cpp share not found (%s); use calib_json directory for intrinsics",
+          e.what());
+        intrinsic_dir_.clear();
+      }
     }
 
     calib_ = usv_panorama::PanoramaCalib::load(calib_json_, intrinsic_dir_);

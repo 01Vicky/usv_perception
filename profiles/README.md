@@ -28,3 +28,22 @@ latest_fallback: false
 
 把对应目录里的 YAML 作为 `panorama_node` 的 `--params-file`，JSON/calib 路径保持仓库内相对/绝对路径时需自行确认。  
 实船配置当前默认是 m8。
+
+## indoor_1280_full
+
+室内公共 72.4° full 配置，使用室内 1280 内参。
+
+## indoor_1280_34
+
+室内 34° 裁切基线，输出约 2784×552。
+
+## 路径约定
+
+profile 建议从仓库根目录启动：
+
+```bash
+ros2 launch usv_panorama panorama.launch.py \
+  params_file:=profiles/indoor_1280_full/panorama_indoor_1280_full.yaml
+```
+
+profile 内的 `calib_json` 和 intrinsic 路径相对仓库根目录/所在 profile；pano 节点会把相对 intrinsic 解析到 calib_json 所在目录。

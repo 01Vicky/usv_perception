@@ -6,6 +6,7 @@
 #include <opencv2/core.hpp>
 
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
@@ -76,12 +77,38 @@ struct PanoramaCalib
     p.pitch_max_deg = cv.value("pitch_max_deg", 20.0);
     p.feather_deg = cv.value("feather_deg", 8.0);
 
+    const std::filesystem::path calib_path(json_path);
+    const std::filesystem::path calib_dir = calib_path.parent_path();
+    auto resolve_intrinsic = [&](std::string intrinsic) {
+        if (intrinsic.empty() || intrinsic.front() == '/') {
+          return intrinsic;
+        }
+        const std::filesystem::path rel(intrinsic);
+        if (!intrinsic_dir.empty()) {
+          const auto candidate = std::filesystem::path(intrinsic_dir) / rel;
+          if (std::filesystem::exists(candidate)) {
+            return candidate.string();
+          }
+        }
+        if (!calib_dir.empty()) {
+          const auto candidate = calib_dir / rel;
+          if (std::filesystem::exists(candidate)) {
+            return candidate.string();
+          }
+        }
+        if (!intrinsic_dir.empty()) {
+          return (std::filesystem::path(intrinsic_dir) / rel).string();
+        }
+        if (!calib_dir.empty()) {
+          return (calib_dir / rel).string();
+        }
+        return intrinsic;
+      };
+
     auto make = [&](const char * name) {
         const auto & c = j.at("cameras").at(name);
-        std::string intrinsic = c.at("intrinsic").get<std::string>();
-        if (!intrinsic.empty() && intrinsic.front() != '/') {
-          intrinsic = intrinsic_dir + "/" + intrinsic;
-        }
+        const std::string intrinsic = resolve_intrinsic(
+          c.at("intrinsic").get<std::string>());
         return std::make_unique<CameraCalib>(intrinsic, read_R(c.at("R")));
       };
 
