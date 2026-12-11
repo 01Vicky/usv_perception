@@ -98,10 +98,35 @@ ros2 service call /panorama_node/stop_record std_srvs/srv/Trigger "{}"
 
 注意：当前 `start_record` 仅启动 pano 的 H.264 推流，mediamtx `record` 仍由外部配置控制。
 
+## 自标定（R / 覆盖）
+
+自标定只估计三路相机相对旋转 R 和覆盖范围，不优化内参。原生内参唯一来源是驱动包：
+
+```text
+usv_vision_gmsl_cpp/config/gmsl_camera_cpp_{front,left,right}.yaml
+  → camera_info_url
+  → usv_vision_gmsl_cpp/config/calib/*.json
+```
+
+相机已启动并 source 环境后，一键运行：
+
+```bash
+./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/new/output
+```
+
+脚本会自动检查三路 `image_raw`、抓 12 组 triplets、按抓图分辨率缩放内参做自标定，并生成 pano 用的 1280 内参。相机没启动时直接报错，不会自动启动相机；也不会覆盖 `profiles/`。
+
+输出是草稿，人工确认后再把 `panorama_extrinsics_*.json` 和 `calib_1280/` 一起拷进 profile。详细输入/输出和离线回归用法见：
+
+```text
+usv_panorama/tools/selfcal/README.md
+```
+
 ## 目录
 
 ```text
 usv_panorama/
+  tools/selfcal/
 usv_vision_gmsl_cpp/
 usv_vision/
 profiles/
