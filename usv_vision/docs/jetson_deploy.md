@@ -57,7 +57,7 @@ ros2 launch usv_vision jetson_gmsl_full.launch.py \
 
 ```bash
 ros2 launch usv_panorama panorama.launch.py \
-  params_file:=profiles/realboat_m8_20261211/panorama_boat_1280_full.yaml
+  profile:=realboat_m8_20261211
 ```
 
 ## YOLO engine

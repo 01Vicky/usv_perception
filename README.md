@@ -28,13 +28,13 @@ GMSL 相机
   → rtsp://127.0.0.1:8554/panorama
 ```
 
-配置按机器放在 profiles：
+配置按机器放在全景包：
 
 ```text
-profiles/realboat_m8_20261211/
-profiles/realboat_baseline/
-profiles/indoor_1280_full/
-profiles/indoor_1280_34/
+usv_panorama/profiles/realboat_m8_20261211/
+usv_panorama/profiles/realboat_baseline/
+usv_panorama/profiles/indoor_1280_full/
+usv_panorama/profiles/indoor_1280_34/
 ```
 
 当前实船使用 **m8** 接缝参数：
@@ -50,7 +50,7 @@ latest_fallback: false
 原版参数保留在：
 
 ```text
-profiles/realboat_baseline/
+usv_panorama/profiles/realboat_baseline/
 ```
 
 ## 构建
@@ -79,14 +79,14 @@ ros2 launch usv_vision jetson_gmsl_full.launch.py \
 
 ```bash
 ros2 run usv_panorama panorama_node --ros-args \
-  --params-file profiles/realboat_m8_20261211/panorama_boat_1280_full.yaml
+  --params-file usv_panorama/profiles/realboat_m8_20261211/panorama_boat_1280_full.yaml
 ```
 
-launch 方式通过 `params_file` 指定配置：
+launch 按 profile 启动，自动解析 YAML 和 extrinsics 的绝对路径：
 
 ```bash
 ros2 launch usv_panorama panorama.launch.py \
-  params_file:=profiles/realboat_m8_20261211/panorama_boat_1280_full.yaml
+  profile:=realboat_m8_20261211
 ```
 
 推流：
@@ -114,7 +114,7 @@ usv_vision_gmsl_cpp/config/gmsl_camera_cpp_{front,left,right}.yaml
 ./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/new/output
 ```
 
-脚本会自动检查三路 `image_raw`、抓 12 组 triplets、按抓图分辨率缩放内参做自标定，并生成 pano 用的 1280 内参。相机没启动时直接报错，不会自动启动相机；也不会覆盖 `profiles/`。
+脚本会自动检查三路 `image_raw`、抓 12 组 triplets、按抓图分辨率缩放内参做自标定，并生成 pano 用的 1280 内参。相机没启动时直接报错，不会自动启动相机；也不会覆盖 `usv_panorama/profiles/`。
 
 输出是草稿，人工确认后再把 `panorama_extrinsics_*.json` 和 `calib_1280/` 一起拷进 profile。详细输入/输出和离线回归用法见：
 
@@ -126,16 +126,18 @@ usv_panorama/tools/selfcal/README.md
 
 ```text
 usv_panorama/
+  config/                         # 默认示例
+  profiles/                       # 机器配置
+    realboat_m8_20261211/
+    realboat_baseline/
+    indoor_1280_full/
+    indoor_1280_34/
+  docs/
+    realboat_m8_20261211.md
+    recording.md
   tools/selfcal/
 usv_vision_gmsl_cpp/
 usv_vision/
-profiles/
-  realboat_m8_20261211/
-  realboat_baseline/
-  indoor_1280_full/
-  indoor_1280_34/
-docs/
-  realboat_m8_20261211.md
 README_M10.md
 ```
 

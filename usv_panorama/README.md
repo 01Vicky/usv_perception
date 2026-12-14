@@ -2,6 +2,8 @@
 
 三相机鱼眼全景节点。输入三路 `image_pano/compressed`，输出 ROS 全景图和 H.264/RTSP 推流。
 
+当前实船记录见 [docs/realboat_m8_20261211.md](docs/realboat_m8_20261211.md)。
+
 ## 当前实船配置
 
 ```text
@@ -49,25 +51,27 @@ usv_panorama/config/panorama_extrinsics.json
 机器配置：
 
 ```text
-profiles/realboat_m8_20261211/
-profiles/realboat_baseline/
-profiles/indoor_1280_full/
-profiles/indoor_1280_34/
+usv_panorama/profiles/realboat_m8_20261211/
+usv_panorama/profiles/realboat_baseline/
+usv_panorama/profiles/indoor_1280_full/
+usv_panorama/profiles/indoor_1280_34/
 ```
 
 启动：
 
 ```bash
 ros2 launch usv_panorama panorama.launch.py \
-  params_file:=profiles/realboat_m8_20261211/panorama_boat_1280_full.yaml
+  profile:=realboat_m8_20261211
 ```
 
 室内：
 
 ```bash
 ros2 launch usv_panorama panorama.launch.py \
-  params_file:=profiles/indoor_1280_full/panorama_indoor_1280_full.yaml
+  profile:=indoor_1280_full
 ```
+
+`params_file` 仍可用于指定任意 YAML；使用 `profile` 时 launch 会自动把 `calib_json` 解析成绝对路径。
 
 ## H.264 / RTSP
 
@@ -97,7 +101,7 @@ R/覆盖自标定工具：
 ./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/new/output
 ```
 
-工具从 `usv_vision_gmsl_cpp/config/calib/` 读取原生内参，按抓图分辨率自适应，并生成 pano 用的 1280 内参。输出不自动覆盖 `profiles/`。
+工具从 `usv_vision_gmsl_cpp/config/calib/` 读取原生内参，按抓图分辨率自适应，并生成 pano 用的 1280 内参。输出不自动覆盖 `usv_panorama/profiles/`。
 
 详细输入输出见 [tools/selfcal/README.md](tools/selfcal/README.md)。
 

@@ -7,7 +7,7 @@
 # It checks that the three cameras are already publishing image_raw, captures
 # 12 synchronized triplets, runs the offline self-calibration, and writes a
 # draft profile.  It never starts the camera launch and never overwrites
-# profiles/.
+# usv_panorama/profiles/.
 set -euo pipefail
 
 usage() {
@@ -15,11 +15,11 @@ usage() {
 Usage: run_selfcal.sh <output-dir>
 
 The camera launch must already be running (image_raw on front/left/right).
-This script does not start cameras and does not modify profiles/.
+This script does not start cameras and does not modify usv_panorama/profiles/.
 
 Advanced environment overrides (normal use does not need them):
   SELF_CAL_TRIPLETS=/path/to/existing/triplets   skip capture (offline run)
-  SELF_CAL_PROFILE=/path/to/profile              canvas template profile
+  SELF_CAL_PROFILE=realboat_m8_20261211           profile name or directory
   SELF_CAL_CANVAS_FROM=/path/to/extrinsics.json  explicit canvas template
   SELF_CAL_DRIVER_CONFIG=/path/to/.../config    driver config directory
   SELF_CAL_MASKS_DIR=/path/to/masks             exclusion masks
@@ -37,7 +37,8 @@ if [[ $# -ne 1 || "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+PACKAGE_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+SOURCE_REPO="$(cd "$PACKAGE_ROOT/.." && pwd)"
 OUT="$(realpath -m "$1")"
 
 if [[ -e "$OUT" && ! -d "$OUT" ]]; then
@@ -51,8 +52,37 @@ if [[ -d "$OUT" ]] && find "$OUT" -mindepth 1 -print -quit | grep -q .; then
 fi
 mkdir -p "$OUT"
 
-DRIVER_CONFIG="${SELF_CAL_DRIVER_CONFIG:-$REPO_ROOT/usv_vision_gmsl_cpp/config}"
-PROFILE="${SELF_CAL_PROFILE:-$REPO_ROOT/profiles/realboat_m8_20261211}"
+if [[ -d "$SOURCE_REPO/usv_vision_gmsl_cpp/config" ]]; then
+  RUN_MODE="source"
+  PANO_ROOT="$PACKAGE_ROOT"
+  DRIVER_CONFIG_DEFAULT="$SOURCE_REPO/usv_vision_gmsl_cpp/config"
+else
+  RUN_MODE="install"
+  if ! command -v ros2 >/dev/null 2>&1; then
+    echo "ERROR: installed mode requires ros2; source the ROS/workspace environment." >&2
+    exit 2
+  fi
+  PANO_PREFIX="$(ros2 pkg prefix usv_panorama)"
+  DRIVER_PREFIX="$(ros2 pkg prefix usv_vision_gmsl_cpp)"
+  PANO_ROOT="$PANO_PREFIX/share/usv_panorama"
+  DRIVER_CONFIG_DEFAULT="$DRIVER_PREFIX/share/usv_vision_gmsl_cpp/config"
+fi
+PROFILES_ROOT="$PANO_ROOT/profiles"
+PANO_CONFIG_ROOT="$PANO_ROOT/config"
+
+DRIVER_CONFIG="${SELF_CAL_DRIVER_CONFIG:-$DRIVER_CONFIG_DEFAULT}"
+if [[ -n "${SELF_CAL_PROFILE:-}" ]]; then
+  if [[ -d "$SELF_CAL_PROFILE" ]]; then
+    PROFILE="$SELF_CAL_PROFILE"
+  elif [[ -d "$PROFILES_ROOT/$SELF_CAL_PROFILE" ]]; then
+    PROFILE="$PROFILES_ROOT/$SELF_CAL_PROFILE"
+  else
+    PROFILE="$SELF_CAL_PROFILE"
+  fi
+else
+  PROFILE="$PROFILES_ROOT/realboat_m8_20261211"
+fi
+
 PANO_WIDTH="${SELF_CAL_PANO_WIDTH:-1280}"
 PANO_HEIGHT="${SELF_CAL_PANO_HEIGHT:-1024}"
 TRIPLET_COUNT="${SELF_CAL_N:-12}"
@@ -61,14 +91,19 @@ TRIPLETS="${SELF_CAL_TRIPLETS:-$OUT/triplets}"
 
 if [[ -n "${SELF_CAL_CANVAS_FROM:-}" ]]; then
   CANVAS_FROM="$SELF_CAL_CANVAS_FROM"
-elif [[ -n "$PROFILE" && -d "$PROFILE" ]]; then
+elif [[ -d "$PROFILE" ]]; then
   CANVAS_FROM="$(find "$PROFILE" -maxdepth 1 -type f \
     -name 'panorama_extrinsics_*.json' -print -quit)"
+elif [[ -f "$PANO_CONFIG_ROOT/panorama_extrinsics_boat_1280_full.json" ]]; then
+  CANVAS_FROM="$PANO_CONFIG_ROOT/panorama_extrinsics_boat_1280_full.json"
+elif [[ -f "$PANO_CONFIG_ROOT/panorama_extrinsics.json" ]]; then
+  CANVAS_FROM="$PANO_CONFIG_ROOT/panorama_extrinsics.json"
 else
   CANVAS_FROM=""
 fi
 
-echo "repo:        $REPO_ROOT"
+echo "mode:        $RUN_MODE"
+echo "package:     $PANO_ROOT"
 echo "output:      $OUT"
 echo "driver:      $DRIVER_CONFIG"
 echo "profile:     $PROFILE"
@@ -165,4 +200,4 @@ python3 "$SCRIPT_DIR/panorama_selfcal.py" "${SELF_CAL_ARGS[@]}"
 echo
 echo "done: $OUT"
 echo "review panorama_extrinsics_${NAME}.json, calib_report.json, report.md"
-echo "profiles/ was not modified."
+echo "usv_panorama/profiles/ was not modified."

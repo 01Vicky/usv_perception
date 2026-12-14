@@ -10,7 +10,7 @@ usv_vision_gmsl_cpp/config/gmsl_camera_cpp_{front,left,right}.yaml
   → usv_vision_gmsl_cpp/config/calib/*.json
 ```
 
-工具不修改驱动标定，不启动相机，不改 mediamtx，不覆盖 `profiles/`。
+工具不修改驱动标定，不启动相机，不改 mediamtx，不覆盖 `usv_panorama/profiles/`。
 
 ## 一键运行
 
@@ -119,13 +119,13 @@ SELF_CAL_NAME=offline_test \
 室内 profile：
 
 ```bash
-SELF_CAL_PROFILE=profiles/indoor_1280_full \
+SELF_CAL_PROFILE=indoor_1280_full \
 SELF_CAL_NO_MASKS=1 \
 SELF_CAL_TRIPLETS=/path/to/indoor/triplets \
 ./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/new/output
 ```
 
-默认 profile 是 `profiles/realboat_m8_20261211`，输出沿用该 profile 的 canvas（pitch/feather），只替换 R 和 intrinsic 路径。`seam_right_bias_deg` 保持运行 YAML 参数，工具不改它。
+默认 profile 是 `realboat_m8_20261211`，输出沿用该 profile 的 canvas（pitch/feather），只替换 R 和 intrinsic 路径。`seam_right_bias_deg` 保持运行 YAML 参数，工具不改它。
 
 离线运行时，`triplets/` 保留在 `SELF_CAL_TRIPLETS` 指定的位置，输出目录只复制 `capture_meta.json`（存在时）。
 
@@ -146,7 +146,7 @@ python3 usv_panorama/tools/selfcal/panorama_selfcal.py \
   --triplets /data/triplets \
   --out /data/out \
   --driver-config usv_vision_gmsl_cpp/config \
-  --canvas-from profiles/realboat_m8_20261211/panorama_extrinsics_boat_1280_full.json \
+  --canvas-from usv_panorama/profiles/realboat_m8_20261211/panorama_extrinsics_boat_1280_full.json \
   --pano-width 1280 --pano-height 1024 \
   --max 12
 ```

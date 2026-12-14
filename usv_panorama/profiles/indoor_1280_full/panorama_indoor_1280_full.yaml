@@ -5,14 +5,12 @@ panorama_node:
     right_topic: "/sensors/camera/right/image_pano/compressed"
     output_topic: "/perception/camera/panorama/image_raw"
     status_topic: "/perception/camera/panorama/status"
-    calib_json: "profiles/realboat_m8_20261211/panorama_extrinsics_boat_1280_full.json"
+    calib_json: "usv_panorama/profiles/indoor_1280_full/panorama_extrinsics_indoor_1280_full.json"
     intrinsic_dir: ""
     input_compressed: true
     sync_slop_ms: 30.0
     max_age_ms: 200.0
     publish_status: true
-    latest_fallback: false
-    seam_right_bias_deg: -8.0
     record_rtsp_url: "rtsp://127.0.0.1:8554/panorama"
     record_out_width: 0
     record_out_height: 1312

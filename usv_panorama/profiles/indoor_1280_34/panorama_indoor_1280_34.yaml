@@ -5,7 +5,7 @@ panorama_node:
     right_topic: "/sensors/camera/right/image_pano/compressed"
     output_topic: "/perception/camera/panorama/image_raw"
     status_topic: "/perception/camera/panorama/status"
-    calib_json: "profiles/indoor_1280_34/panorama_extrinsics_indoor_1280_34.json"
+    calib_json: "usv_panorama/profiles/indoor_1280_34/panorama_extrinsics_indoor_1280_34.json"
     intrinsic_dir: ""
     input_compressed: true
     sync_slop_ms: 30.0

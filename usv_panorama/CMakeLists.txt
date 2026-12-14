@@ -102,6 +102,6 @@ if(nlohmann_json_FOUND)
 endif()
 
 install(TARGETS panorama_node DESTINATION lib/${PROJECT_NAME})
-install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY config profiles launch tools DESTINATION share/${PROJECT_NAME})
 
 ament_package()

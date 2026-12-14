@@ -6,8 +6,8 @@
 
 - 原生内参唯一来源：`usv_vision_gmsl_cpp/config/calib/`。
 - pano 使用从原生内参生成的 `calib_1280/`；该目录是派生文件，不手工编辑。
-- profile 内的 `calib_json` 和 intrinsic 路径相对仓库根目录或 profile 目录解析。
-- 从仓库根目录启动，profile 命令才能按相对路径找到配置。
+- `panorama.launch.py` 的 `profile` 参数会解析 profile 目录，并把 `calib_json` 覆盖成绝对路径。
+- `profile` 名称从源码 `usv_panorama/profiles/` 或安装目录 `share/usv_panorama/profiles/` 查找。
 
 ## 当前 profile
 
@@ -42,14 +42,14 @@ latest_fallback: false
 
 ```bash
 ros2 launch usv_panorama panorama.launch.py \
-  params_file:=profiles/realboat_m8_20261211/panorama_boat_1280_full.yaml
+  profile:=realboat_m8_20261211
 ```
 
 室内：
 
 ```bash
 ros2 launch usv_panorama panorama.launch.py \
-  params_file:=profiles/indoor_1280_full/panorama_indoor_1280_full.yaml
+  profile:=indoor_1280_full
 ```
 
 ## 自标定

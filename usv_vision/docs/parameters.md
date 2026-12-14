@@ -90,7 +90,7 @@ ros2 launch usv_vision jetson_gmsl_full.launch.py \
 
 ## 5. 当前全景参数
 
-全景节点参数在 `usv_panorama/config/panorama.yaml` 和 `profiles/*/panorama_*.yaml`：
+全景节点参数在 `usv_panorama/config/panorama.yaml` 和 `usv_panorama/profiles/*/panorama_*.yaml`：
 
 ```text
 front_topic / left_topic / right_topic: /sensors/camera/{cam}/image_pano/compressed
