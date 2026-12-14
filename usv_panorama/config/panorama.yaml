@@ -10,3 +10,4 @@ panorama_node:
     sync_slop_ms: 8.0
     max_age_ms: 200.0
     publish_status: true
+    publish_only_when_subscribed: true

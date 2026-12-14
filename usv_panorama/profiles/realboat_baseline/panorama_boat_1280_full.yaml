@@ -11,6 +11,7 @@ panorama_node:
     sync_slop_ms: 30.0
     max_age_ms: 200.0
     publish_status: true
+    publish_only_when_subscribed: true
     latest_fallback: false
     record_rtsp_url: "rtsp://127.0.0.1:8554/panorama"
     record_out_width: 0

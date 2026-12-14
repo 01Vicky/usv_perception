@@ -84,6 +84,14 @@ ros2 service call /panorama_node/stop_record std_srvs/srv/Trigger "{}"
 
 `start_record` 启动 pano 的 H.264 推流。mediamtx 服务端 `record` 独立配置，当前实船关闭，只推流不落盘。
 
+全分辨率 ROS 图默认按订阅发布：
+
+```yaml
+publish_only_when_subscribed: true
+```
+
+没有订阅 `/perception/camera/panorama/image_raw` 时，不构造、不拷贝、不发布 3019×1317 BGR；rqt 或其他订阅者连接后下一帧恢复。H.264 推流不受影响。
+
 H.264 宽高按 16 对齐向下取整：
 
 ```text

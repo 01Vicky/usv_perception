@@ -63,6 +63,8 @@ public:
     sync_slop_ms_ = declare_parameter<double>("sync_slop_ms", 8.0);
     max_age_ms_ = declare_parameter<double>("max_age_ms", 200.0);
     publish_status_ = declare_parameter<bool>("publish_status", true);
+    publish_only_when_subscribed_ =
+      declare_parameter<bool>("publish_only_when_subscribed", true);
     input_compressed_ = declare_parameter<bool>("input_compressed", false);
     latest_fallback_ = declare_parameter<bool>("latest_fallback", false);
     seam_right_bias_deg_ = declare_parameter<double>("seam_right_bias_deg", 0.0);
@@ -466,17 +468,19 @@ private:
       blend();
     }
 
-    auto out_msg = std::make_unique<Image>();
-    out_msg->header = triplet.front->header;
-    out_msg->header.frame_id = "panorama";
-    out_msg->height = static_cast<uint32_t>(out_.rows);
-    out_msg->width = static_cast<uint32_t>(out_.cols);
-    out_msg->encoding = "bgr8";
-    out_msg->is_bigendian = 0;
-    out_msg->step = static_cast<uint32_t>(out_.step);
-    out_msg->data.resize(static_cast<size_t>(out_.step) * out_.rows);
-    std::memcpy(out_msg->data.data(), out_.data, out_msg->data.size());
-    pub_->publish(std::move(out_msg));
+    if (!publish_only_when_subscribed_ || pub_->get_subscription_count() > 0) {
+      auto out_msg = std::make_unique<Image>();
+      out_msg->header = triplet.front->header;
+      out_msg->header.frame_id = "panorama";
+      out_msg->height = static_cast<uint32_t>(out_.rows);
+      out_msg->width = static_cast<uint32_t>(out_.cols);
+      out_msg->encoding = "bgr8";
+      out_msg->is_bigendian = 0;
+      out_msg->step = static_cast<uint32_t>(out_.step);
+      out_msg->data.resize(static_cast<size_t>(out_.step) * out_.rows);
+      std::memcpy(out_msg->data.data(), out_.data, out_msg->data.size());
+      pub_->publish(std::move(out_msg));
+    }
 
 #ifdef USV_PANORAMA_RECORD
     push_stream_frame();
@@ -666,6 +670,7 @@ private:
   double sync_slop_ms_ = 8.0;
   double max_age_ms_ = 200.0;
   bool publish_status_ = true;
+  bool publish_only_when_subscribed_ = true;
   bool input_compressed_ = false;
   bool latest_fallback_ = false;
   double seam_right_bias_deg_ = 0.0;

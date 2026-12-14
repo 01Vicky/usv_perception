@@ -96,7 +96,7 @@ ros2 service call /panorama_node/start_record std_srvs/srv/Trigger "{}"
 ros2 service call /panorama_node/stop_record std_srvs/srv/Trigger "{}"
 ```
 
-`start_record` 仅启动 pano 的 H.264 推流；mediamtx `record` 由外部配置控制。
+`start_record` 仅启动 pano 的 H.264 推流；mediamtx `record` 由外部配置控制。全分辨率 ROS 图默认按订阅发布：无订阅者时不构造、不拷贝、不发布 3019×1317 BGR，H.264 不受影响。
 
 ## 自标定（R / 覆盖）
 

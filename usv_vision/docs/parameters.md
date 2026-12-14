@@ -95,6 +95,7 @@ ros2 launch usv_vision jetson_gmsl_full.launch.py \
 ```text
 front_topic / left_topic / right_topic: /sensors/camera/{cam}/image_pano/compressed
 input_compressed: true
+publish_only_when_subscribed: true
 sync_slop_ms: 30.0
 max_age_ms: 200.0
 latest_fallback: false
