@@ -122,6 +122,8 @@ python3 usv_panorama/tools/selfcal/brightness_stats.py \
 
 详细输入输出见 [tools/selfcal/README.md](tools/selfcal/README.md)。
 
+资源测试和待优化项见 [docs/resource_optimization_20261214.md](docs/resource_optimization_20261214.md)。
+
 ## 构建
 
 ```bash
