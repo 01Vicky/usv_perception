@@ -18,12 +18,14 @@ The camera launch must already be running (image_raw on front/left/right).
 This script does not start cameras and does not modify usv_panorama/profiles/.
 
 Advanced environment overrides (normal use does not need them):
+  SELF_CAL_SOURCE=pano|raw                       A=1280 pano (default), B=1920 raw
   SELF_CAL_TRIPLETS=/path/to/existing/triplets   skip capture (offline run)
   SELF_CAL_PROFILE=realboat_m8_20261211           profile name or directory
   SELF_CAL_CANVAS_FROM=/path/to/extrinsics.json  explicit canvas template
   SELF_CAL_DRIVER_CONFIG=/path/to/.../config    driver config directory
   SELF_CAL_MASKS_DIR=/path/to/masks             exclusion masks
   SELF_CAL_NO_MASKS=1                            disable masks
+  SELF_CAL_SKEW_MS=30                            capture skew threshold
   SELF_CAL_N=12                                  triplet count
   SELF_CAL_NAME=selfcal                          extrinsics output name
   SELF_CAL_PANO_WIDTH=1280
@@ -85,6 +87,8 @@ fi
 
 PANO_WIDTH="${SELF_CAL_PANO_WIDTH:-1280}"
 PANO_HEIGHT="${SELF_CAL_PANO_HEIGHT:-1024}"
+SOURCE="${SELF_CAL_SOURCE:-pano}"
+SKEW_MS="${SELF_CAL_SKEW_MS:-30}"
 TRIPLET_COUNT="${SELF_CAL_N:-12}"
 NAME="${SELF_CAL_NAME:-selfcal}"
 TRIPLETS="${SELF_CAL_TRIPLETS:-$OUT/triplets}"
@@ -109,6 +113,8 @@ echo "driver:      $DRIVER_CONFIG"
 echo "profile:     $PROFILE"
 echo "canvas from: ${CANVAS_FROM:-<derived from coverage>}"
 echo "pano:        ${PANO_WIDTH}x${PANO_HEIGHT}"
+echo "source:      $SOURCE"
+echo "skew:        ${SKEW_MS} ms"
 echo "triplets:    $TRIPLET_COUNT"
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -137,7 +143,11 @@ if [[ -z "${SELF_CAL_TRIPLETS:-}" ]]; then
 
   missing=()
   for cam in front left right; do
-    topic="/sensors/camera/${cam}/image_raw"
+    if [[ "$SOURCE" == "raw" ]]; then
+      topic="/sensors/camera/${cam}/image_raw"
+    else
+      topic="/sensors/camera/${cam}/image_pano/compressed"
+    fi
     if ! ros2 topic list 2>/dev/null | grep -qx "$topic"; then
       missing+=("$topic (no topic)")
       continue
@@ -161,11 +171,17 @@ if [[ -z "${SELF_CAL_TRIPLETS:-}" ]]; then
   fi
 
   echo
-  echo "==> capturing ${TRIPLET_COUNT} synchronized triplets"
+  if [[ "$SOURCE" == "raw" ]]; then
+    echo "==> B mode: capturing ${TRIPLET_COUNT} raw triplets; panorama_node must be stopped"
+  else
+    echo "==> A mode: capturing ${TRIPLET_COUNT} image_pano triplets"
+  fi
   mkdir -p "$TRIPLETS"
   python3 "$SCRIPT_DIR/capture_triplets.py" \
     --out "$TRIPLETS" \
-    --n "$TRIPLET_COUNT"
+    --n "$TRIPLET_COUNT" \
+    --source "$SOURCE" \
+    --skew-ms "$SKEW_MS"
   cp "$TRIPLETS/meta.json" "$OUT/capture_meta.json"
 else
   echo

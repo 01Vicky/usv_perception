@@ -101,7 +101,16 @@ R/覆盖自标定工具：
 ./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/new/output
 ```
 
-工具从 `usv_vision_gmsl_cpp/config/calib/` 读取原生内参，按抓图分辨率自适应，并生成 pano 用的 1280 内参。输出不自动覆盖 `usv_panorama/profiles/`。
+默认抓 `image_pano/compressed` 1280，不打断 pano；`SELF_CAL_SOURCE=raw` 切到 1920 raw，运行前停 pano。工具从 `usv_vision_gmsl_cpp/config/calib/` 读取原生内参，按抓图分辨率自适应，并生成 pano 用的 1280 内参。输出不自动覆盖 `usv_panorama/profiles/`。
+
+亮度/重叠统计：
+
+```bash
+python3 usv_panorama/tools/selfcal/brightness_stats.py \
+  --triplets <triplets> \
+  --profile realboat_m8_20261211 \
+  --out <brightness_report>
+```
 
 详细输入输出见 [tools/selfcal/README.md](tools/selfcal/README.md)。
 

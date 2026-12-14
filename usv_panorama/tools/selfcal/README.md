@@ -20,9 +20,11 @@ usv_vision_gmsl_cpp/config/gmsl_camera_cpp_{front,left,right}.yaml
 ./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/new/output
 ```
 
+默认使用 A 模式：抓三路 `image_pano/compressed` 1280×1024，不打断 pano。
+
 脚本执行：
 
-1. 检查三路 `image_raw` topic 和 publisher；
+1. 检查三路相机 topic 和 publisher；
 2. 抓 12 组同步 triplets；
 3. 读取驱动原生内参；
 4. 按抓图分辨率缩放内参，估计 R；
@@ -30,6 +32,47 @@ usv_vision_gmsl_cpp/config/gmsl_camera_cpp_{front,left,right}.yaml
 6. 在输出目录写草稿。
 
 相机未启动或 topic 不全时，脚本退出码 2，不启动相机。
+
+## A / B 采集模式
+
+| 模式 | 数据源 | 自标定分辨率 | pano |
+|---|---|---|---|
+| A（默认） | `image_pano/compressed` | 1280×1024 | 不停 |
+| B | `image_raw` | 1920×1536 | 必须先停 pano |
+
+A 模式：
+
+```bash
+SELF_CAL_SOURCE=pano ./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/out
+```
+
+B 模式：
+
+```bash
+SELF_CAL_SOURCE=raw ./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/out
+```
+
+B 模式下全分辨率 raw 与 pano/H264 同时发布会拖慢抓图并造成 skew 过大。运行 B 前先停止 `panorama_node`，抓完再启动。
+
+## 亮度统计
+
+统计当前 profile 下三路全图和重叠区亮度/色彩，不修改 profile：
+
+```bash
+python3 usv_panorama/tools/selfcal/brightness_stats.py \
+  --triplets /path/to/triplets \
+  --profile realboat_m8_20261211 \
+  --out /path/to/brightness_report
+```
+
+输入 triplets 使用 A 模式抓取的 1280 图。输出：
+
+```text
+brightness_summary.json
+brightness_report.md
+```
+
+报告包含每路全图 B/G/R/luma 中位数，以及 front-left / front-right 重叠区的中位数和比值。
 
 ## 内参转换
 

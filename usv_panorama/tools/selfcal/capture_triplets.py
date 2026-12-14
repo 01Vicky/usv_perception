@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Capture N synchronized triplets from the three GMSL cameras.
 
-Read-only with respect to the running stack: it only subscribes to
-``/sensors/camera/{front,left,right}/image_raw`` with best-effort/depth=1.
+Read-only with respect to the running stack.  ``--source pano`` (default)
+subscribes to ``image_pano/compressed`` and is safe while panorama_node is
+running.  ``--source raw`` subscribes to full-resolution ``image_raw`` and is
+intended for the calibration-only B mode with panorama_node stopped.
 
-The one-click wrapper checks the camera topics first.  This script deliberately
-does not start or restart cameras; if the topics are absent or too few triplets
-arrive before the timeout, it exits non-zero.
+The script deliberately does not start or restart cameras; if the topics are
+absent or too few triplets arrive before the timeout, it exits non-zero.
 """
 import argparse
 import json
@@ -19,9 +20,13 @@ import numpy as np
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import CompressedImage, Image
 
 CAMS = ["front", "left", "right"]
+SOURCE_TEMPLATES = {
+    "pano": "/sensors/camera/{cam}/image_pano/compressed",
+    "raw": "/sensors/camera/{cam}/image_raw",
+}
 
 
 def parse_args():
@@ -29,13 +34,18 @@ def parse_args():
     ap.add_argument("--out", required=True, help="triplet output directory")
     ap.add_argument("--n", type=int, default=12, help="number of triplets")
     ap.add_argument("--timeout", type=float, default=60.0, help="total capture timeout")
-    ap.add_argument("--skew-ms", type=float, default=5.0,
+    ap.add_argument("--skew-ms", type=float, default=30.0,
                     help="maximum front-to-other-camera stamp skew")
-    ap.add_argument("--topic-template", default="/sensors/camera/{cam}/image_raw",
-                    help="ROS image topic template")
+    ap.add_argument("--source", choices=["pano", "raw"], default="pano",
+                    help="pano=1280 compressed (default), raw=1920 full resolution")
+    ap.add_argument("--topic-template", default="",
+                    help="ROS image topic template; empty uses source default")
     ap.add_argument("--qos-reliability", choices=["best_effort", "reliable"],
                     default="best_effort")
-    return ap.parse_args()
+    args = ap.parse_args()
+    if not args.topic_template:
+        args.topic_template = SOURCE_TEMPLATES[args.source]
+    return args
 
 
 class TripletCapture(Node):
@@ -62,13 +72,14 @@ class TripletCapture(Node):
             history=HistoryPolicy.KEEP_LAST,
         )
         self.topics = {}
+        msg_type = CompressedImage if args.source == "pano" else Image
         for cam in CAMS:
             topic = args.topic_template.format(cam=cam)
             self.topics[cam] = topic
             self.create_subscription(
-                Image, topic, lambda msg, cam=cam: self.on_image(cam, msg), qos
+                msg_type, topic, lambda msg, cam=cam: self.on_image(cam, msg), qos
             )
-            self.get_logger().info(f"subscribed {topic}")
+            self.get_logger().info(f"subscribed {topic} ({args.source})")
 
     def on_image(self, cam, msg):
         if self.done:
@@ -102,27 +113,37 @@ class TripletCapture(Node):
         sizes = {}
         for cam in CAMS:
             msg = self.latest[cam]
-            width = int(msg.width)
-            height = int(msg.height)
-            encoding = msg.encoding.lower()
-            if encoding not in ("bgr8", "rgb8"):
-                self.error = f"unsupported encoding for {cam}: {msg.encoding}"
-                self.done = True
-                return
+            if self.args.source == "pano":
+                buf = np.frombuffer(bytes(msg.data), dtype=np.uint8)
+                img = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+                if img is None:
+                    self.error = f"failed to decode compressed image for {cam}"
+                    self.done = True
+                    return
+                height, width = img.shape[:2]
+                encoding = msg.format
+            else:
+                width = int(msg.width)
+                height = int(msg.height)
+                encoding = msg.encoding.lower()
+                if encoding not in ("bgr8", "rgb8"):
+                    self.error = f"unsupported encoding for {cam}: {msg.encoding}"
+                    self.done = True
+                    return
 
-            buf = np.frombuffer(bytes(msg.data), dtype=np.uint8)
-            row = int(msg.step)
-            img = buf.reshape((height, row))[:, : width * 3]
-            img = img.reshape((height, width, 3))
-            if encoding == "rgb8":
-                img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
+                buf = np.frombuffer(bytes(msg.data), dtype=np.uint8)
+                row = int(msg.step)
+                img = buf.reshape((height, row))[:, : width * 3]
+                img = img.reshape((height, width, 3))
+                if encoding == "rgb8":
+                    img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
 
             path = os.path.join(self.args.out, f"{idx:03d}_{cam}.jpg")
             if not cv2.imwrite(path, img, [cv2.IMWRITE_JPEG_QUALITY, 95]):
                 self.error = f"failed to write {path}"
                 self.done = True
                 return
-            sizes[cam] = {"width": width, "height": height, "encoding": msg.encoding}
+            sizes[cam] = {"width": width, "height": height, "encoding": encoding}
 
         self.meta.append({
             "idx": idx,
@@ -139,6 +160,7 @@ class TripletCapture(Node):
 
     def write_meta(self, complete):
         meta = {
+            "source": self.args.source,
             "topics": self.topics,
             "requested": self.args.n,
             "saved": self.saved,

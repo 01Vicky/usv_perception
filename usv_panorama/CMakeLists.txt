@@ -102,6 +102,18 @@ if(nlohmann_json_FOUND)
 endif()
 
 install(TARGETS panorama_node DESTINATION lib/${PROJECT_NAME})
-install(DIRECTORY config profiles launch tools DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY config profiles launch docs
+  DESTINATION share/${PROJECT_NAME}
+  PATTERN "__pycache__" EXCLUDE)
+install(PROGRAMS
+  tools/selfcal/run_selfcal.sh
+  tools/selfcal/capture_triplets.py
+  tools/selfcal/panorama_selfcal.py
+  tools/selfcal/brightness_stats.py
+  DESTINATION share/${PROJECT_NAME}/tools/selfcal)
+install(FILES
+  tools/selfcal/README.md
+  tools/selfcal/requirements.txt
+  DESTINATION share/${PROJECT_NAME}/tools/selfcal)
 
 ament_package()
