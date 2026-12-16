@@ -23,13 +23,19 @@ Advanced environment overrides (normal use does not need them):
   SELF_CAL_PROFILE=realboat_m8_20261211           profile name or directory
   SELF_CAL_CANVAS_FROM=/path/to/extrinsics.json  explicit canvas template
   SELF_CAL_DRIVER_CONFIG=/path/to/.../config    driver config directory
-  SELF_CAL_MASKS_DIR=/path/to/masks             exclusion masks
-  SELF_CAL_NO_MASKS=1                            disable masks
+  SELF_CAL_MASKS_DIR=/path/to/masks             opt-in exclusion masks (default: none)
+  SELF_CAL_NO_MASKS=1                            force masks off (default; compatibility)
   SELF_CAL_SKEW_MS=30                            capture skew threshold
   SELF_CAL_N=12                                  triplet count
   SELF_CAL_NAME=selfcal                          extrinsics output name
   SELF_CAL_PANO_WIDTH=1280
   SELF_CAL_PANO_HEIGHT=1024
+  SELF_CAL_CONSENSUS_DEG=1.5                     max rotation distance from mean
+  SELF_CAL_MIN_CONSENSUS=3                       minimum triplets in consensus
+  SELF_CAL_MIN_INLIERS=30                        minimum mean inliers per pair
+  SELF_CAL_MIN_CONSENSUS_RATIO=0.5               minimum consensus fraction
+  SELF_CAL_MAX_CONSENSUS_STD_DEG=1.0             maximum consensus std
+  SELF_CAL_ALLOW_LOW_QUALITY=1                   write draft even if gates fail
 EOF
 }
 
@@ -207,6 +213,16 @@ if [[ "${SELF_CAL_NO_MASKS:-0}" == "1" ]]; then
   SELF_CAL_ARGS+=(--no-masks)
 elif [[ -n "${SELF_CAL_MASKS_DIR:-}" ]]; then
   SELF_CAL_ARGS+=(--masks-dir "$SELF_CAL_MASKS_DIR")
+fi
+SELF_CAL_ARGS+=(
+  --consensus-deg "${SELF_CAL_CONSENSUS_DEG:-1.5}"
+  --min-consensus "${SELF_CAL_MIN_CONSENSUS:-3}"
+  --min-inliers "${SELF_CAL_MIN_INLIERS:-30}"
+  --min-consensus-ratio "${SELF_CAL_MIN_CONSENSUS_RATIO:-0.5}"
+  --max-consensus-std-deg "${SELF_CAL_MAX_CONSENSUS_STD_DEG:-1.0}"
+)
+if [[ "${SELF_CAL_ALLOW_LOW_QUALITY:-0}" == "1" ]]; then
+  SELF_CAL_ARGS+=(--allow-low-quality)
 fi
 
 echo

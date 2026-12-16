@@ -560,6 +560,119 @@ def _jsonable(value):
     return value
 
 
+def rotation_angle_deg(rot_a, rot_b):
+    """Geodesic angle between two rotation matrices in degrees."""
+    rel = np.asarray(rot_a, dtype=np.float64) @ np.asarray(rot_b, dtype=np.float64).T
+    c = float(np.clip((np.trace(rel) - 1.0) / 2.0, -1.0, 1.0))
+    return math.degrees(math.acos(c))
+
+
+def mean_rotation(rotations, weights=None):
+    """Chordal L2 mean of rotations, projected back to SO(3)."""
+    if not rotations:
+        raise ValueError("cannot average empty rotation list")
+    if weights is None:
+        weights = np.ones(len(rotations), dtype=np.float64)
+    m = np.zeros((3, 3), dtype=np.float64)
+    for rot, weight in zip(rotations, weights):
+        m += float(weight) * np.asarray(rot, dtype=np.float64)
+    u, _, vt = np.linalg.svd(m)
+    out = u @ vt
+    if np.linalg.det(out) < 0.0:
+        u[:, -1] *= -1.0
+        out = u @ vt
+    return out
+
+
+def aggregate_pair_rotations(values, consensus_deg=1.5, min_consensus=3):
+    """Robust multi-frame R aggregation.
+
+    Pick a medoid seed, keep rotations within consensus_deg of the current
+    weighted chordal mean, and iterate a few times.  This avoids letting one
+    high-inlier frame or a single bad match cluster dominate the result.
+    """
+    rots = [np.asarray(v["R"], dtype=np.float64) for v in values]
+    weights = np.array(
+        [max(1.0, float(v["inliers"])) for v in values], dtype=np.float64
+    )
+    n = len(rots)
+    if n == 0:
+        raise ValueError("cannot aggregate empty pair estimates")
+    if n == 1:
+        mask = np.array([True])
+        mean = rots[0]
+    else:
+        dist = np.zeros((n, n), dtype=np.float64)
+        for i in range(n):
+            for j in range(i + 1, n):
+                d = rotation_angle_deg(rots[i], rots[j])
+                dist[i, j] = d
+                dist[j, i] = d
+        # Weighted medoid seed: robust against a small cluster of outliers.
+        seed = int(np.argmin(dist @ weights))
+        mask = dist[seed] <= consensus_deg
+        need = min(max(1, int(min_consensus)), n)
+        if int(mask.sum()) < need:
+            order = np.argsort(dist[seed])
+            mask = np.zeros(n, dtype=bool)
+            mask[order[:need]] = True
+        mean = mean_rotation(
+            [rots[i] for i in range(n) if mask[i]], weights[mask]
+        )
+        for _ in range(4):
+            dd = np.array([rotation_angle_deg(r, mean) for r in rots])
+            new_mask = dd <= consensus_deg
+            if int(new_mask.sum()) < need:
+                order = np.argsort(dd)
+                new_mask = np.zeros(n, dtype=bool)
+                new_mask[order[:need]] = True
+            if np.array_equal(new_mask, mask):
+                break
+            mask = new_mask
+            mean = mean_rotation(
+                [rots[i] for i in range(n) if mask[i]], weights[mask]
+            )
+
+    dd = np.array([rotation_angle_deg(r, mean) for r in rots])
+    selected = [values[i] for i in range(n) if mask[i]]
+    sel_dd = dd[mask]
+    return mean, {
+        "n": n,
+        "consensus_n": int(mask.sum()),
+        "consensus_ratio": float(mask.sum() / n),
+        "consensus_deg": float(consensus_deg),
+        "consensus_std_deg": float(sel_dd.std()) if len(sel_dd) else 0.0,
+        "consensus_max_deg": float(sel_dd.max()) if len(sel_dd) else 0.0,
+        "inliers_mean": float(np.mean([v["inliers"] for v in selected])),
+        "inliers_min": int(min(v["inliers"] for v in selected)),
+        "inliers_median": float(np.median([v["inliers"] for v in selected])),
+        "matches_mean": float(np.mean([v["matches"] for v in selected])),
+        "rmse_deg": float(np.mean([v["rmse_deg"] for v in selected])),
+        "selected_idxs": [v["idx"] for v in selected],
+        "R": mean,
+    }
+
+
+def quality_check_pair(summary, min_inliers, min_consensus_ratio, max_std_deg):
+    """Return (ok, reasons) for one aggregated camera pair."""
+    reasons = []
+    if float(summary["inliers_mean"]) < float(min_inliers):
+        reasons.append(
+            f"inliers_mean {summary['inliers_mean']:.1f} < {float(min_inliers):.1f}"
+        )
+    if float(summary["consensus_ratio"]) < float(min_consensus_ratio):
+        reasons.append(
+            f"consensus_ratio {summary['consensus_ratio']:.2f} < "
+            f"{float(min_consensus_ratio):.2f}"
+        )
+    if float(summary["consensus_std_deg"]) > float(max_std_deg):
+        reasons.append(
+            f"consensus_std_deg {summary['consensus_std_deg']:.2f} > "
+            f"{float(max_std_deg):.2f}"
+        )
+    return (len(reasons) == 0), reasons
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="Three-camera fisheye R/coverage self-calibration "
@@ -571,9 +684,9 @@ def main():
     ap.add_argument("--driver-config", default="",
                     help="usv_vision_gmsl_cpp/config directory; auto-detected if omitted")
     ap.add_argument("--masks-dir", default="",
-                    help="usv_vision/config/masks directory; auto-detected if omitted")
+                    help="explicit camera exclusion masks directory; disabled by default")
     ap.add_argument("--no-masks", action="store_true",
-                    help="do not use camera exclusion masks")
+                    help="do not use camera exclusion masks (default; kept for compatibility)")
     ap.add_argument("--canvas-from", default="",
                     help="existing extrinsics JSON whose canvas should be preserved")
     ap.add_argument("--pano-width", type=int, default=1280)
@@ -586,6 +699,18 @@ def main():
     ap.add_argument("--pitch-min", type=float, default=-18.0)
     ap.add_argument("--pitch-max", type=float, default=26.0)
     ap.add_argument("--feather", type=float, default=8.0)
+    ap.add_argument("--consensus-deg", type=float, default=1.5,
+                    help="max rotation distance from consensus mean (default 1.5 deg)")
+    ap.add_argument("--min-consensus", type=int, default=3,
+                    help="minimum triplets in the consensus cluster (default 3)")
+    ap.add_argument("--min-inliers", type=float, default=30.0,
+                    help="minimum mean inliers per pair (default 30)")
+    ap.add_argument("--min-consensus-ratio", type=float, default=0.5,
+                    help="minimum fraction of triplets in consensus (default 0.5)")
+    ap.add_argument("--max-consensus-std-deg", type=float, default=1.0,
+                    help="maximum std of consensus rotation error (default 1.0 deg)")
+    ap.add_argument("--allow-low-quality", action="store_true",
+                    help="write draft outputs even when quality gates fail")
     args = ap.parse_args()
 
     out = Path(args.out).expanduser().resolve()
@@ -626,7 +751,14 @@ def main():
         )
 
     cams = {c: Fisheye(data=capture_calib[c]) for c in CAMS}
-    masks_dir = None if args.no_masks else _find_masks_dir(args.masks_dir)
+    # Calibration must not silently inherit runtime masks.  Masks are opt-in
+    # only via an explicit --masks-dir (legacy runs used MASK = "").
+    masks_dir = None
+    if args.masks_dir and not args.no_masks:
+        candidate = Path(args.masks_dir).expanduser()
+        if not candidate.is_dir():
+            raise FileNotFoundError(f"masks directory not found: {candidate}")
+        masks_dir = candidate.resolve()
     masks = _load_masks(masks_dir, cams)
     if masks_dir is not None:
         print(f"masks: {masks_dir}")
@@ -680,8 +812,9 @@ def main():
             if pair not in best or est["inliers"] > best[pair]["inliers"]:
                 best[pair] = est
 
-    if "front-left" not in best or "front-right" not in best:
-        raise RuntimeError("calibration failed: missing front-left or front-right")
+    for pair in ("front-left", "front-right"):
+        if not per_pair[pair]:
+            raise RuntimeError(f"calibration failed: missing {pair} estimates")
 
     stats = {}
     for pair, values in per_pair.items():
@@ -703,10 +836,99 @@ def main():
             "rmse_mean": float(arr[:, 4].mean()),
         }
 
+    aggregates = {}
+    quality_pairs = {}
+    for pair in ("front-left", "front-right"):
+        mean_R, agg = aggregate_pair_rotations(
+            per_pair[pair],
+            consensus_deg=args.consensus_deg,
+            min_consensus=args.min_consensus,
+        )
+        y, p, r = rot_to_ypr(mean_R)
+        agg.update({"yaw": y, "pitch": p, "roll": r, "pair": pair})
+        ok, reasons = quality_check_pair(
+            agg, args.min_inliers, args.min_consensus_ratio,
+            args.max_consensus_std_deg,
+        )
+        quality_pairs[pair] = {"ok": ok, "reasons": reasons}
+        aggregates[pair] = agg
+        print(
+            f"{pair}: aggregate yaw={y:.2f} pitch={p:.2f} roll={r:.2f}, "
+            f"consensus={agg['consensus_n']}/{agg['n']} "
+            f"inliers_mean={agg['inliers_mean']:.1f} "
+            f"std={agg['consensus_std_deg']:.3f}deg "
+            f"quality={'OK' if ok else 'FAIL'}"
+        )
+        if reasons:
+            print(f"  quality: {'; '.join(reasons)}")
+
+    quality = {
+        "ok": all(v["ok"] for v in quality_pairs.values()),
+        "pairs": quality_pairs,
+        "thresholds": {
+            "min_inliers": float(args.min_inliers),
+            "min_consensus_ratio": float(args.min_consensus_ratio),
+            "max_consensus_std_deg": float(args.max_consensus_std_deg),
+            "consensus_deg": float(args.consensus_deg),
+            "min_consensus": int(args.min_consensus),
+        },
+    }
+
+    if not quality["ok"] and not args.allow_low_quality:
+        failure = {
+            "capture": {
+                "triplets": str(Path(args.triplets).expanduser().resolve()),
+                "count": len(triplets),
+                "width": capture_w,
+                "height": capture_h,
+            },
+            "driver_config": str(driver_config),
+            "masks_dir": str(masks_dir) if masks_dir is not None else "",
+            "best": {
+                k: {kk: _jsonable(vv) for kk, vv in v.items() if kk != "inl"}
+                for k, v in best.items()
+            },
+            "aggregate": _jsonable(aggregates),
+            "stats": stats,
+            "quality": quality,
+            "error": "quality gate failed; no extrinsics/calib written",
+        }
+        _write_json(out / "calib_report.json", failure)
+        fail_lines = [
+            "# Three-camera panorama self-calibration report",
+            "",
+            f"- Triple dir: `{failure['capture']['triplets']}`",
+            f"- Capture: {capture_w}x{capture_h}, {len(triplets)} triplet(s)",
+            f"- Masks: `{masks_dir if masks_dir is not None else 'none'}`",
+            "- Quality gate: **FAIL** (no extrinsics/calib written)",
+            "",
+            "## Quality reasons",
+        ]
+        for pair, item in quality_pairs.items():
+            fail_lines.append(
+                f"- **{pair}**: ok={item['ok']}, reasons={item['reasons'] or 'none'}"
+            )
+        fail_lines.extend(["", "## Robust multi-frame rotation (camera -> front)"])
+        for pair in ("front-left", "front-right"):
+            agg = aggregates[pair]
+            fail_lines.append(
+                f"- **{pair}**: consensus={agg['consensus_n']}/{agg['n']}, "
+                f"yaw={agg['yaw']:.2f}°, pitch={agg['pitch']:.2f}°, "
+                f"roll={agg['roll']:.2f}°, inliers_mean={agg['inliers_mean']:.1f}, "
+                f"std={agg['consensus_std_deg']:.3f}°"
+            )
+        with open(out / "report.md", "w", encoding="utf-8") as f:
+            f.write("\n".join(fail_lines) + "\n")
+        reasons_text = "; ".join(
+            f"{pair}: {', '.join(item['reasons']) if item['reasons'] else 'ok'}"
+            for pair, item in quality_pairs.items()
+        )
+        raise RuntimeError(f"quality gate failed (use --allow-low-quality for draft): {reasons_text}")
+
     Rmap = {
         "front": np.eye(3),
-        "left": best["front-left"]["R"],
-        "right": best["front-right"]["R"],
+        "left": aggregates["front-left"]["R"],
+        "right": aggregates["front-right"]["R"],
     }
     ranges = {}
     for cam in CAMS:
@@ -799,6 +1021,7 @@ def main():
         "source": (
             f"offline self-cal, driver intrinsics, capture "
             f"{capture_w}x{capture_h}, pano {pano_w}x{pano_h}"
+            + ("" if quality["ok"] else ", LOW-QUALITY DRAFT (quality gate bypassed)")
         ),
     }
     extrinsics_path = out / f"panorama_extrinsics_{args.name}.json"
@@ -817,6 +1040,8 @@ def main():
             k: {kk: _jsonable(vv) for kk, vv in v.items() if kk != "inl"}
             for k, v in best.items()
         },
+        "aggregate": _jsonable(aggregates),
+        "quality": quality,
         "stats": stats,
         "ranges": ranges,
         "overlaps_deg": overlaps,
@@ -832,10 +1057,31 @@ def main():
         f"- Capture: {capture_w}x{capture_h}, {len(triplets)} triplet(s)",
         f"- Driver config: `{driver_config}`",
         f"- Masks: `{masks_dir if masks_dir is not None else 'none'}`",
+        f"- Quality gate: `{'PASS' if quality['ok'] else 'FAIL (draft allowed by --allow-low-quality)'}`",
+        f"- Aggregation: `consensus <= {args.consensus_deg:.2f}°`, "
+        f"`min_inliers {args.min_inliers:.0f}`, "
+        f"`min_consensus_ratio {args.min_consensus_ratio:.2f}`, "
+        f"`max_std {args.max_consensus_std_deg:.2f}°`",
         f"- Pano intrinsics: `{calib_dirname}` ({pano_w}x{pano_h})",
         "",
-        "## Pairwise rotation (camera -> front)",
+        "## Robust multi-frame rotation (camera -> front)",
     ]
+    for pair in ("front-left", "front-right"):
+        agg = aggregates[pair]
+        lines.append(
+            f"- **{pair}**: consensus={agg['consensus_n']}/{agg['n']} "
+            f"({agg['consensus_ratio'] * 100:.0f}%), "
+            f"yaw={agg['yaw']:.2f}°, pitch={agg['pitch']:.2f}°, roll={agg['roll']:.2f}°, "
+            f"inliers_mean={agg['inliers_mean']:.1f}, rmse={agg['rmse_deg']:.3f}°, "
+            f"std={agg['consensus_std_deg']:.3f}°, max_dev={agg['consensus_max_deg']:.3f}°"
+        )
+    lines.extend(["", "## Quality gate"])
+    for pair, item in quality_pairs.items():
+        lines.append(
+            f"- **{pair}**: `{'PASS' if item['ok'] else 'FAIL'}`"
+            + (f" ({'; '.join(item['reasons'])})" if item["reasons"] else "")
+        )
+    lines.extend(["", "## Pairwise rotation statistics (all triplets, diagnostics)"])
     for pair, st in stats.items():
         lines.append(
             f"- **{pair}**: n={st['n']}, "
@@ -884,6 +1130,13 @@ def main():
         "capture": {"width": capture_w, "height": capture_h},
         "driver_config": str(driver_config),
         "masks_dir": str(masks_dir) if masks_dir is not None else "",
+        "aggregation": {
+            pair: {
+                k: _jsonable(v) for k, v in agg.items() if k != "R"
+            }
+            for pair, agg in aggregates.items()
+        },
+        "quality": quality,
         "intrinsics": {
             cam: {
                 "yaml": native[cam]["yaml"],

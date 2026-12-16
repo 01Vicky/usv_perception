@@ -127,27 +127,52 @@ calib_1280/front_1280x1024.json
 
 pano 节点相对 `calib_json` 所在目录解析该路径。
 
-`selfcal_meta.json` 记录驱动 YAML/内参路径、sha256、原生/抓图/pano 分辨率和缩放比例。
+`selfcal_meta.json` 记录驱动 YAML/内参路径、sha256、原生/抓图/pano 分辨率、缩放比例、多帧聚合摘要和质量门限结果。
+
+`calib_report.json` 同时保留：
+
+```text
+best       单帧 inlier 最多结果（仅诊断）
+aggregate  多帧共识旋转（真正写入 extrinsics 的 R）
+quality    质量门限结果和阈值
+```
 
 输出是草稿。确认后把 `panorama_extrinsics_*.json` 和 `calib_1280/` 一起拷入 profile。
 
-## masks
+## 多帧聚合与质量门限
 
-默认使用：
+最终 R 不再使用单帧 best，而是对多帧 R 做加权共识：
 
 ```text
-usv_vision/config/masks/{front,left,right}_mask.png
+加权 medoid 种子
+→ 保留 consensus_deg 内的帧
+→ 加权 chordal mean 投影回 SO(3)
+→ 迭代收敛
 ```
 
-三份都存在时启用，mask 会缩放到抓图分辨率。实船 R 结果依赖 mask 屏蔽非重叠/遮挡区域。
+默认门限：
 
-关闭 masks：
+```text
+consensus_deg = 1.5°
+min_consensus = 3
+min_inliers = 30
+min_consensus_ratio = 0.5
+max_consensus_std_deg = 1.0°
+```
+
+任一 pair 不满足时，只写 `calib_report.json` / `report.md`，不写 extrinsics 和 calib，并返回非零退出码。诊断草稿可显式传 `--allow-low-quality`（或 `SELF_CAL_ALLOW_LOW_QUALITY=1`），此时 extrinsics source 会标记 `LOW-QUALITY DRAFT`。
+
+## masks
+
+自标定默认**不使用 mask**（与旧标定脚本 `MASK = ""` 一致），不会自动发现或使用 `usv_vision/config/masks`。
+
+只有显式指定时才启用：
 
 ```bash
-SELF_CAL_NO_MASKS=1 ./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/out
+SELF_CAL_MASKS_DIR=/path/to/masks ./usv_panorama/tools/selfcal/run_selfcal.sh /path/to/out
 ```
 
-或直接给 `panorama_selfcal.py` 传 `--no-masks`。
+或直接给 `panorama_selfcal.py` 传 `--masks-dir`。`--no-masks` / `SELF_CAL_NO_MASKS=1` 保留为兼容开关，当前行为与默认一致。
 
 ## 离线回归
 
